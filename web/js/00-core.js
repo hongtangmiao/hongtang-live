@@ -34,7 +34,7 @@ const I18N = {
 
     /* いま */
     nav_now: 'いま', nw_sub: 'いま何をしているか・今日使ったアプリ',
-    nw_today: '今日', nw_that_day: 'この日', nw_apps: 'アプリ', nw_last: '最終活動',
+    nw_today: '今日', nw_that_day: 'この日', nw_apps: 'アプリ',
     nw_date: '{m}月{d}日', nw_total_on: 'PC の前に {d}', nw_wd: '月,火,水,木,金,土,日',
     nw_listening: '再生中', nw_live: 'ライブ配信', nw_netease: 'NetEase', nw_open: '開く',
     nw_sec_ago: '{n} 秒前', nw_hr_none: '心拍データ未受信', nw_sleep_goal: '目標 8 時間',

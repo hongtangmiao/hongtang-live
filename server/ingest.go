@@ -146,12 +146,7 @@ func currentView() M {
 		}
 	}
 	if age > staleSec || markedIdle {
-		ago := fmtAgo(age)
-		d := "最后活动 " + ago + "前"
-		if ago == "刚刚" {
-			d = "最后活动 刚刚"
-		}
-		return M{"now": meow(owner + " 不在电脑前"), "stale": true, "dur_text": d, "cat": cur.Cat, "label": meow(or(cur.LabelPlain, cur.Label))}
+		return M{"now": meow(owner + " 不在电脑前"), "stale": true, "dur_text": "", "cat": cur.Cat, "label": meow(or(cur.LabelPlain, cur.Label))}
 	}
 	return M{"now": meow(cur.Label), "stale": false, "dur_text": "已经 " + fmtMin(float64(sec)), "cat": cur.Cat, "label": meow(cur.Label)}
 }
@@ -165,7 +160,7 @@ func appsPayload(apps []*appTotal, detailed bool) []M {
 			label = meow(a.Label)
 		}
 		out = append(out, M{"label": label, "cat": a.Cat, "color": catColor(a.Cat), "total": fmtMin(float64(a.Total)),
-			"clock": a.Clock, "cur": a.Cur})
+			"cur": a.Cur})
 	}
 	return out
 }
@@ -473,7 +468,11 @@ func handleDay(w http.ResponseWriter, r *http.Request) {
 	if isToday {
 		meta := toStr(view["dur_text"])
 		if truthy(view["cat"]) {
-			meta += " · " + toStr(view["cat"])
+			if meta != "" {
+				meta += " · " + toStr(view["cat"])
+			} else {
+				meta = toStr(view["cat"])
+			}
 		}
 		out["title"], out["meta"], out["face"], out["stale"], out["day_label"] = view["now"], pyStrip(meta), faceForView(view), stale, "今天"
 	} else {

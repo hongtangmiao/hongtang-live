@@ -286,7 +286,7 @@ var builtinRules = []struct {
 	pats []string
 }{
 	{"写代码", []string{`(?i)cloudflare|dash\.cloudflare\.com|workers\.dev|pages\.dev`}},
-	{"游戏", []string{`(?i)三角洲|deltaforce|delta_force|starrail|崩坏|星穹|绝区零|zenless|异环|htgame|ntegame|neverness|原神|genshin|生死狙击|hallclient|ssjj2`}},
+	{"游戏", []string{`(?i)三角洲|deltaforce|delta_force|starrail|崩坏|星穹|绝区零|zenless|异环|htgame|ntegame|neverness|星布谷地|petitplanet|原神|genshin|生死狙击|hallclient|ssjj2`}},
 	{"沟通", []string{`(?i)mail\.google\.com|outlook\.(?:com|office\.com|live\.com)|mail\.(?:qq|163|126|sina)\.com` +
 		`|inbox|收件箱|撰写邮件|foxmail|thunderbird|网易邮箱`}},
 }

@@ -352,3 +352,91 @@ func TestFreshDaylogAutoCreate(t *testing.T) {
 	}
 	eq(t, "空库文案用配置的 owner", toStr(asM(feed["view"])["now"]), "还没有收到 小明 的活动")
 }
+
+func TestStatusTextsAndRegexInvariants(t *testing.T) {
+	setupDL(t, true)
+	c := dlCfg()
+	st := curStatus()
+
+	// 1) 每条内置状态文案必须非空且以「喵~」结尾
+	for k, v := range st.Exact {
+		switch tv := v.(type) {
+		case string:
+			if !strings.HasSuffix(tv, "喵~") {
+				t.Errorf("exact[%q] 未以「喵~」结尾: %q", k, tv)
+			}
+		case []any:
+			if len(tv) == 0 {
+				t.Errorf("exact[%q] 列表为空", k)
+			}
+			for _, item := range tv {
+				if s := toStr(item); !strings.HasSuffix(s, "喵~") {
+					t.Errorf("exact[%q] 条目未以「喵~」结尾: %q", k, s)
+				}
+			}
+		default:
+			t.Errorf("exact[%q] 类型不支持: %T", k, v)
+		}
+	}
+	for i, rule := range st.Heuristics {
+		r := asA(rule)
+		if len(r) != 3 {
+			t.Fatalf("heuristics[%d] 长度应为 3", i)
+		}
+		pat, txt := toStr(r[0]), toStr(r[2])
+		if pyRe(pat, strings.Contains(toStr(r[1]), "i")) == nil {
+			t.Errorf("heuristics[%d] 正则编译失败: %q", i, pat)
+		}
+		if !strings.HasSuffix(txt, "喵~") {
+			t.Errorf("heuristics[%d] 未以「喵~」结尾: %q", i, txt)
+		}
+	}
+
+	// 2) 默认分类正则必须合法且不把全局内联标志 (?i)/(?m) 放在模式中间（兼容 Python 3.11+ re）
+	midFlag := pyRe(`.\(\?[aiLmsux]+\)`, false)
+	for _, cat := range asA(c["categories"]) {
+		cm := asM(cat)
+		for _, p := range asA(cm["patterns"]) {
+			pat := toStr(p)
+			if pyRe(pat, false) == nil {
+				t.Errorf("分类 %q 正则编译失败: %q", toStr(cm["name"]), pat)
+			}
+			if reSearch(midFlag, pat) {
+				t.Errorf("分类 %q 正则把 (?i)/(?im) 写在了模式中间（Python re 会报错，请放到开头）: %q", toStr(cm["name"]), pat)
+			}
+		}
+	}
+
+	// 3) hide_title_apps 里的每个应用，即使命中 exact 文案且开启 public_show_title，也不得把原始标题写入 Title
+	for _, app := range dList(c, "privacy", "hide_title_apps") {
+		d := describe(c, app, "私密会话标题-不应入库", "")
+		if d.Title != "" {
+			t.Errorf("hide_title_apps %q 泄露了原始标题: %q", app, d.Title)
+		}
+	}
+
+	// 4) 近期新增应用的分类与个性化文案
+	cases := []struct {
+		app, title, wantCat, wantSub string
+	}{
+		{"DD监控室CE.exe", "DD监控室CE", "娱乐", "喵~"},
+		{"vmware.exe", "Windows 11 x64 - VMware Workstation", "写代码", "虚拟机"},
+		{"PetitPlanet.exe", "星布谷地", "游戏", "星布谷地"},
+		{"Termux", "", "写代码", "Termux"},
+		{"Qoder CN.exe", "Qoder CN", "写代码", "Qoder CN"},
+		{"麦当劳", "", "生活", "麦当劳"},
+		{"拼多多", "", "生活", "拼多多"},
+		{"闲鱼", "", "生活", "闲鱼"},
+		{"云·绝区零", "", "游戏", "绝区零"},
+		{"MT管理器", "", "工具", "MT 管理器"},
+		{"文件管理", "", "工具", "考古"},
+		{"数字人民币", "", "私密", "机密大事"},
+	}
+	for _, tc := range cases {
+		d := describe(c, tc.app, tc.title, "")
+		eq(t, tc.app+" 分类", d.Cat, tc.wantCat)
+		if !strings.Contains(d.Label, tc.wantSub) || !strings.HasSuffix(d.Label, "喵~") {
+			t.Errorf("%s 文案不符: got %q, want contains %q & suffix 喵~", tc.app, d.Label, tc.wantSub)
+		}
+	}
+}

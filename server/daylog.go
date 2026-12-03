@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -225,12 +224,6 @@ func getDaylogFeed(db *sql.DB) M {
 	detailed := !stale
 
 	apps := appTotals(today)
-	sort.SliceStable(apps, func(i, j int) bool {
-		if apps[i].Total != apps[j].Total {
-			return apps[i].Total > apps[j].Total
-		}
-		return apps[i].LastTS > apps[j].LastTS
-	})
 	outApps := []M{}
 	for i, a := range apps {
 		if i >= 12 {
@@ -241,7 +234,7 @@ func getDaylogFeed(db *sql.DB) M {
 			raw = a.Label
 		}
 		outApps = append(outApps, M{"label": meow(raw), "cat": a.Cat, "color": catColor(a.Cat),
-			"total_sec": float64(a.Total), "total": fmtMin(float64(a.Total)), "clock": a.Clock, "cur": a.Cur && detailed})
+			"total_sec": float64(a.Total), "total": fmtMin(float64(a.Total)), "cur": a.Cur && detailed})
 	}
 
 	totals := dayTotals(today)

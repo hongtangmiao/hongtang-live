@@ -496,7 +496,7 @@ func handleNow(w http.ResponseWriter, r *http.Request) {
 		"prev": prev, "next": next, "owner": dOwner(),
 		"apps":  appsPayload(appTotals(target), isToday && !stale),
 		"total": fmtMin(float64(totals.Total)), "total_sec": totals.Total, "app_count": totals.Apps,
-		"last_clock": hhmm(totals.Last), "cats": cats, "devices": devicesView(4), "viewers": viewers(300),
+		"cats": cats, "devices": devicesView(4), "viewers": viewers(300),
 		"poll": pollSeconds(), "media": []M{}, "health": nil,
 	}
 	if isToday {

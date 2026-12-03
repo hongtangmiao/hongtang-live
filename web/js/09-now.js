@@ -44,7 +44,6 @@ function nwHeroHtml(d) {
     <div class="nw-kpis">
       <div><small>${t(d.is_today ? 'nw_today' : 'nw_that_day')}</small><b>${esc(d.total || '0s')}</b></div>
       <div><small>${t('nw_apps')}</small><b>${esc(String(d.app_count || 0))}</b></div>
-      <div><small>${t('nw_last')}</small><b>${esc(d.last_clock || '—')}</b></div>
     </div>
   </section>`;
 }

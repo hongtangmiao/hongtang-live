@@ -6,7 +6,7 @@ I18N.zh = {
     nav_account: '账户', nav_stats: '服务器统计', nav_status: '服务状态',
 
     nav_now: '此刻', nw_sub: '此刻在干嘛 · 今天用过的应用',
-    nw_today: '今天', nw_that_day: '当天', nw_apps: '应用', nw_last: '最后活动',
+    nw_today: '今天', nw_that_day: '当天', nw_apps: '应用',
     nw_date: '{m} 月 {d} 日', nw_total_on: '一共在电脑前 {d}', nw_wd: '一,二,三,四,五,六,日',
     nw_listening: '正在听', nw_live: '直播间', nw_netease: '网易云', nw_open: '打开',
     nw_sec_ago: '{n} 秒前', nw_hr_none: '还没收到心率广播', nw_sleep_goal: '目标 8 小时',

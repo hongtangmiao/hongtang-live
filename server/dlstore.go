@@ -406,21 +406,13 @@ func currentRow() *curRow {
 }
 
 type appTotal struct {
-	App, LastTS, Label, LabelPlain, Cat, Clock string
-	Total                                      int64
-	ID                                         int64
-	Cur                                        bool
+	App, LastTS, Label, LabelPlain, Cat string
+	Total                               int64
+	ID                                  int64
+	Cur                                 bool
 }
 
-func hhmm(iso string) string {
-	t, _, ok := pyFromISO(iso)
-	if !ok {
-		return ""
-	}
-	return t.Format("15:04") // fromisoformat 保留原时区，不换算
-}
-
-// appTotals：按应用合并（总时长 + 最后一次用的时间），按最后使用时间倒序
+// appTotals：按应用合并（总时长 + 最后一次用的时间），按使用总时长倒序（时长相同时按最后使用时间倒序）
 func appTotals(day string) []*appTotal {
 	db := daylogDB()
 	if db == nil {
@@ -484,10 +476,14 @@ func appTotals(day string) []*appTotal {
 			a.LastTS, a.Label, a.LabelPlain, a.Cat, a.ID = x.ts, x.label, or(x.plain, x.label), x.cat, x.id
 		}
 	}
-	sort.SliceStable(order, func(i, j int) bool { return order[i].LastTS > order[j].LastTS })
+	sort.SliceStable(order, func(i, j int) bool {
+		if order[i].Total != order[j].Total {
+			return order[i].Total > order[j].Total
+		}
+		return order[i].LastTS > order[j].LastTS
+	})
 	for _, a := range order {
 		a.Cur = a.ID == lastID
-		a.Clock = hhmm(a.LastTS)
 	}
 	return order
 }
