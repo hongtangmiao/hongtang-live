@@ -26,6 +26,15 @@ func tmpDirs(t *testing.T) {
 	d := t.TempDir()
 	cfgDirFn = func() string { return d + "/cfg" }
 	dataDirFn = func() string { return d + "/data" }
+	t.Cleanup(func() {
+		logMu.Lock()
+		if logFile != nil {
+			_ = logFile.Close()
+			logFile = nil
+		}
+		logDay = ""
+		logMu.Unlock()
+	})
 }
 
 /* ---------------- 假平台 ---------------- */

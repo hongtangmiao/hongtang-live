@@ -171,6 +171,22 @@ func TestMusic(t *testing.T) {
 	if got := musicOf(240); got != nil {
 		t.Errorf("停止播放后清空: %v", got)
 	}
+	// 上午 10:00 播 3 分钟，下午 15:15 再播 3 分钟 → 2 次 6 分钟，不能算成 315 分钟
+	d := "2026-12-03"
+	song := M{"title": "BOOM", "artist": "Evil Neuro"}
+	for _, ts := range []string{d + "T10:00:00+08:00", d + "T10:01:00+08:00", d + "T10:02:00+08:00", d + "T10:03:00+08:00",
+		d + "T15:15:00+08:00", d + "T15:16:00+08:00", d + "T15:17:00+08:00", d + "T15:18:00+08:00"} {
+		if err := addMusic(d, ts, song); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms := musicOfDay(d)
+	eq(t, "当天听歌条数", len(ms), 1)
+	om := ms[0].(*OM)
+	eq(t, "播放次数", om.G("plays"), int64(2))
+	eq(t, "累计播放分钟数（不含中间间隔）", om.G("minutes"), int64(6))
+	// 旧库 dur=0 且首尾跨 5 小时，按单次最多 5 分钟封顶
+	eq(t, "旧数据封顶", musicMinutes(d+"T10:00:00+08:00", d+"T15:15:00+08:00", 2, 0), int64(10))
 }
 
 func TestSameSongName(t *testing.T) {

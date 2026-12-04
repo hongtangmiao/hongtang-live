@@ -65,19 +65,30 @@ func (a *AW) bucketIDs() ([]string, error) {
 	return ids, nil
 }
 
-// findBucket：和 export_day.ps1 的 Find-Bucket 一样：按模式顺序找，同一模式取名字最短的
-func findBucket(ids []string, patterns ...string) string {
+// findBuckets：返回匹配的所有 bucket（同一模式按名字长度排序）
+func findBuckets(ids []string, patterns ...string) []string {
+	var out []string
+	seen := map[string]bool{}
 	for _, p := range patterns {
 		var hits []string
 		for _, id := range ids {
-			if ok, _ := path.Match(p, id); ok {
-				hits = append(hits, id)
+			if !seen[id] {
+				if ok, _ := path.Match(p, id); ok {
+					hits = append(hits, id)
+					seen[id] = true
+				}
 			}
 		}
-		if len(hits) > 0 {
-			sort.SliceStable(hits, func(i, j int) bool { return len(hits[i]) < len(hits[j]) })
-			return hits[0]
-		}
+		sort.SliceStable(hits, func(i, j int) bool { return len(hits[i]) < len(hits[j]) })
+		out = append(out, hits...)
+	}
+	return out
+}
+
+// findBucket：和 export_day.ps1 的 Find-Bucket 一样：按模式顺序找，同一模式取名字最短的
+func findBucket(ids []string, patterns ...string) string {
+	if hits := findBuckets(ids, patterns...); len(hits) > 0 {
+		return hits[0]
 	}
 	return ""
 }
@@ -140,6 +151,21 @@ func (a *AW) ExportDay(day time.Time) ([]byte, map[string]int, error) {
 		ExportedAt: time.Now().Format("2006-01-02T15:04:05-07:00"), AWVersion: info.Version,
 		Counts: map[string]int{}, BucketIDs: map[string]string{}, Buckets: map[string][]json.RawMessage{}, Screens: []any{}}
 	for _, r := range roles {
+		if r.role == "web" {
+			// 多浏览器可能同时存在多个 aw-watcher-web-* bucket（如 edge + chrome），全部合并导出
+			bids := findBuckets(ids, r.pats...)
+			evs := []json.RawMessage{}
+			for _, bid := range bids {
+				part, err := a.events(bid, start, end, -1)
+				if err != nil {
+					logf("ActivityWatch %s 读失败：%v", bid, err)
+					continue
+				}
+				evs = append(evs, part...)
+			}
+			ex.BucketIDs[r.role], ex.Buckets[r.role], ex.Counts[r.role] = strings.Join(bids, ","), evs, len(evs)
+			continue
+		}
 		bid := findBucket(ids, r.pats...)
 		evs, err := a.events(bid, start, end, -1)
 		if err != nil {
@@ -192,12 +218,37 @@ func (a *AW) latest(pattern string, maxAge time.Duration) (map[string]any, bool)
 }
 
 func (a *AW) LatestURL() string {
-	d, ok := a.latest("aw-watcher-web*", 150*time.Second)
-	if !ok {
+	hc := *a.HC
+	hc.Timeout = 3 * time.Second
+	ac := &AW{Base: a.Base, HC: &hc}
+	ids, err := ac.bucketIDs()
+	if err != nil {
 		return ""
 	}
-	u, _ := d["url"].(string)
-	return u
+	var bestURL string
+	var bestEnd time.Time
+	for _, bid := range findBuckets(ids, "aw-watcher-web*") {
+		raw, err := ac.events(bid, time.Time{}, time.Time{}, 1)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		var ev awEvent
+		if json.Unmarshal(raw[0], &ev) != nil {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, ev.Timestamp)
+		if err != nil {
+			continue
+		}
+		endT := t.Add(time.Duration(ev.Duration * float64(time.Second)))
+		if time.Since(endT) > 150*time.Second {
+			continue
+		}
+		if u, _ := ev.Data["url"].(string); u != "" && (bestURL == "" || endT.After(bestEnd)) {
+			bestURL, bestEnd = u, endT
+		}
+	}
+	return bestURL
 }
 
 func (a *AW) LatestWindow() (string, string, bool) {

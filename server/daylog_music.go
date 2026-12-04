@@ -22,19 +22,6 @@ func isNoiseMusic(title, artist string) bool {
 	return noiseArtistRE.MatchString(artist) || noiseTitleRE.MatchString(title)
 }
 
-func spanMin(a, b string) float64 {
-	am, ok1 := msOf(a)
-	bm, ok2 := msOf(b)
-	if !ok1 || !ok2 {
-		return 1
-	}
-	t := (bm - am) / 60000
-	if t > 0 {
-		return maxF(1, jsRound(t))
-	}
-	return 1
-}
-
 func saveMusicCover(title, artist string, e M) {
 	cover := httpsURL(toStr(e["cover"]))
 	if cover == "" || title == "" {
@@ -214,33 +201,43 @@ func musicHistory() M {
 	}
 	now := time.Now()
 	from := dayOf(now.Add(-92 * 24 * time.Hour))
-	rows, err := db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
+	rows, err := db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays, dur FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
+	hasDur := err == nil
 	if err != nil {
-		log.Printf("[music] query failed: %v", err)
-		return nil
+		rows, err = db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
+		if err != nil {
+			log.Printf("[music] query failed: %v", err)
+			return nil
+		}
 	}
 	var list []musicRow
 	for rows.Next() {
 		var r musicRow
 		var day, title, artist, album, cover, u, first, last sql.NullString
 		var plays sql.NullFloat64
-		if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays) != nil {
+		var dur sql.NullInt64
+		if hasDur {
+			if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays, &dur) != nil {
+				continue
+			}
+		} else if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays) != nil {
 			continue
 		}
 		if isNoiseMusic(title.String, artist.String) {
 			continue
 		}
+		p := plays.Float64
+		if p == 0 {
+			p = 1
+		}
 		r = musicRow{Day: day.String, Title: title.String, Artist: artist.String, Album: album.String, Cover: httpsURL(cover.String), URL: u.String,
-			FirstTS: first.String, LastTS: last.String, Plays: plays.Float64, Minutes: spanMin(first.String, last.String)}
+			FirstTS: first.String, LastTS: last.String, Plays: p, Minutes: float64(musicMinutes(first.String, last.String, int64(p), dur.Int64))}
 		if r.Cover == "" {
 			musicCacheMu.Lock()
 			if hit, ok := musicCache[r.Title+"|"+r.Artist]; ok && truthy(hit.v["cover"]) {
 				r.Cover = httpsURL(toStr(hit.v["cover"]))
 			}
 			musicCacheMu.Unlock()
-		}
-		if r.Plays == 0 {
-			r.Plays = 1
 		}
 		list = append(list, r)
 	}

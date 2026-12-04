@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"log"
 	"os"
 	"path/filepath"
@@ -151,27 +152,32 @@ func musicOfDay(day string) []any {
 	if db == nil {
 		return out
 	}
-	rows, err := db.Query("SELECT title, artist, album, cover, url, first_ts, last_ts, plays FROM music WHERE day=? ORDER BY last_ts ASC", day)
+	rows, err := db.Query("SELECT title, artist, album, cover, url, first_ts, last_ts, plays, dur FROM music WHERE day=? ORDER BY last_ts ASC", day)
+	hasDur := err == nil
 	if err != nil {
-		return out
+		rows, err = db.Query("SELECT title, artist, album, cover, url, first_ts, last_ts, plays FROM music WHERE day=? ORDER BY last_ts ASC", day)
+		if err != nil {
+			return out
+		}
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var t, a, al, c, u, f, l string
-		var plays int64
-		if rows.Scan(&t, &a, &al, &c, &u, &f, &l, &plays) != nil {
+		var t, a, al, c, u, f, l sql.NullString
+		var plays, dur sql.NullInt64
+		if hasDur {
+			if rows.Scan(&t, &a, &al, &c, &u, &f, &l, &plays, &dur) != nil {
+				continue
+			}
+		} else if rows.Scan(&t, &a, &al, &c, &u, &f, &l, &plays) != nil {
 			continue
 		}
-		span, ok := secsBetween(f, l)
-		if !ok {
-			span = 0
+		p := plays.Int64
+		if p < 1 {
+			p = 1
 		}
-		minutes := int64(1)
-		if span > 0 {
-			minutes = maxI64(1, int64(pyFloorDiv(span, 60)))
-		}
-		out = append(out, NewOM("title", t, "artist", a, "album", al, "cover", c, "url", u, "first_ts", f, "last_ts", l,
-			"plays", plays, "minutes", minutes))
+		minutes := musicMinutes(f.String, l.String, p, dur.Int64)
+		out = append(out, NewOM("title", t.String, "artist", a.String, "album", al.String, "cover", c.String, "url", u.String,
+			"first_ts", f.String, "last_ts", l.String, "plays", p, "minutes", minutes))
 	}
 	return out
 }

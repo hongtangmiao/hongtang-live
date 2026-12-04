@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS viewers (vid TEXT PRIMARY KEY, ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS music (day TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '',
     album TEXT NOT NULL DEFAULT '', song_id INTEGER NOT NULL DEFAULT 0, cover TEXT NOT NULL DEFAULT '',
     url TEXT NOT NULL DEFAULT '', first_ts TEXT NOT NULL, last_ts TEXT NOT NULL, plays INTEGER NOT NULL DEFAULT 1,
+    dur INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, title, artist));
 CREATE TABLE IF NOT EXISTS health_metrics (metric TEXT NOT NULL, ts TEXT NOT NULL, value REAL NOT NULL,
     unit TEXT NOT NULL DEFAULT '', PRIMARY KEY (metric, ts));
@@ -76,6 +77,11 @@ func dlMigrate(db *sql.DB) error {
 	}
 	if !cols("live")["label_plain"] {
 		if _, err := db.Exec("ALTER TABLE live ADD COLUMN label_plain TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if !cols("music")["dur"] {
+		if _, err := db.Exec("ALTER TABLE music ADD COLUMN dur INTEGER NOT NULL DEFAULT 0"); err != nil {
 			return err
 		}
 	}
@@ -139,6 +145,9 @@ func addSample(s sample, gapSec int) error {
 	}
 	if hasRow {
 		gap, ok := secsBetween(endTS, s.TS)
+		if ok && gap < 0 {
+			return nil // 乱序旧时间戳直接丢弃，避免插成最新行导致回退或重复计入时长
+		}
 		var app, label, cat string
 		if ok && tx.QueryRow("SELECT app,label,cat FROM live WHERE id=?", id).Scan(&app, &label, &cat) == nil &&
 			gap <= float64(gapSec) && app == s.App && label == s.Label && cat == s.Cat {
@@ -341,23 +350,47 @@ func addMusic(day, ts string, m M) error {
 	defer dlWriteMu.Unlock()
 	sid := int64(toNum(m["song_id"]))
 	var last string
-	var plays int64
-	err = db.QueryRow("SELECT last_ts, plays FROM music WHERE day=? AND title=? AND artist=?", day, title, artist).Scan(&last, &plays)
+	var plays, dur int64
+	err = db.QueryRow("SELECT last_ts, plays, dur FROM music WHERE day=? AND title=? AND artist=?", day, title, artist).Scan(&last, &plays, &dur)
 	if err == nil {
 		gap, ok := secsBetween(last, ts)
-		if !(ok && gap <= 600) {
+		if ok && gap < 0 {
+			// 乱序旧时间戳不回退 last_ts，也不累加时长
+			return nil
+		}
+		if ok && gap > 0 && gap <= 120 {
+			dur += int64(gap)
+		} else if !ok || gap > 600 {
 			plays++
 		}
-		_, err = db.Exec("UPDATE music SET last_ts=?, plays=?, album=COALESCE(NULLIF(?, ''), album), cover=COALESCE(NULLIF(?, ''), cover), url=COALESCE(NULLIF(?, ''), url), song_id=CASE WHEN ? > 0 THEN ? ELSE song_id END WHERE day=? AND title=? AND artist=?",
-			ts, plays, toStr(m["album"]), httpsURL(toStr(m["cover"])), toStr(m["url"]), sid, sid, day, title, artist)
+		_, err = db.Exec("UPDATE music SET last_ts=?, plays=?, dur=?, album=COALESCE(NULLIF(?, ''), album), cover=COALESCE(NULLIF(?, ''), cover), url=COALESCE(NULLIF(?, ''), url), song_id=CASE WHEN ? > 0 THEN ? ELSE song_id END WHERE day=? AND title=? AND artist=?",
+			ts, plays, dur, toStr(m["album"]), httpsURL(toStr(m["cover"])), toStr(m["url"]), sid, sid, day, title, artist)
 		return err
 	}
 	if err != sql.ErrNoRows {
 		return err
 	}
-	_, err = db.Exec("INSERT INTO music(day, title, artist, album, song_id, cover, url, first_ts, last_ts, plays) VALUES (?,?,?,?,?,?,?,?,?,1)",
+	_, err = db.Exec("INSERT INTO music(day, title, artist, album, song_id, cover, url, first_ts, last_ts, plays, dur) VALUES (?,?,?,?,?,?,?,?,?,1,0)",
 		day, title, artist, toStr(m["album"]), sid, httpsURL(toStr(m["cover"])), toStr(m["url"]), ts, ts)
 	return err
+}
+
+// musicMinutes：优先用累计播放秒数 dur；旧库 dur=0 时按单次最多 5 分钟封顶，避免把上下午间隔算成单曲循环几百分钟
+func musicMinutes(firstTS, lastTS string, plays, dur int64) int64 {
+	if dur > 0 {
+		return maxI64(1, (dur+30)/60)
+	}
+	span, ok := secsBetween(firstTS, lastTS)
+	if !ok || span <= 0 {
+		return 1
+	}
+	if plays < 1 {
+		plays = 1
+	}
+	if capSec := float64(plays * 300); span > capSec {
+		span = capSec
+	}
+	return maxI64(1, int64(pyFloorDiv(span, 60)))
 }
 
 /* ---------------- 访客 ---------------- */
@@ -457,7 +490,7 @@ func appTotals(day string) []*appTotal {
 	for _, x := range all {
 		span, _ := secsBetween(x.ts, x.end)
 		sec := maxI64(x.dur, maxI64(0, int64(span))) // max(int(dur), max(0, span))
-		if x.id == lastID {
+		if x.id == lastID && day == todayKey() {
 			if t, ok := pyAware(x.ts); ok {
 				live := int64(now.Sub(t).Seconds())
 				if l := minI64(live, 300); l > sec {
