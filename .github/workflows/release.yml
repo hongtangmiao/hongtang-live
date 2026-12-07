@@ -1,0 +1,166 @@
+name: Build and Publish Client Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-agent:
+    name: Build Desktop Agent (Win & Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: Test and cross-compile agent
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME}"
+          if [[ ! "$VER" =~ ^v ]]; then
+            VER="dev-$(git rev-parse --short HEAD)"
+          fi
+          GOOS=linux go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=linux go test -count=1 ./...
+          GOOS=windows go test -c -o /dev/null .
+
+          mkdir -p dist
+          LD="-s -w -X main.version=${VER}"
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LD" -o dist/hl-agent-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$LD" -o dist/hl-agent-linux-arm64 .
+
+          ./dist/hl-agent-linux-amd64 __icon /tmp/icon.png
+          if go run github.com/tc-hib/go-winres@v0.3.3 simply \
+            --icon /tmp/icon.png --manifest gui \
+            --product-name "hongtang-live agent" \
+            --file-description "hongtang-live desktop agent" \
+            --file-version "1.0.0.0" --product-version "1.0.0.0" \
+            --out rsrc; then
+            echo "Windows icon resource generated"
+          else
+            echo "Warning: skipped Windows icon resource"
+          fi
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LD -H windowsgui" -o dist/hl-agent.exe .
+          rm -f rsrc_windows_*.syso
+          ls -lh dist/
+
+      - name: Upload agent artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-agent
+          path: |
+            agent/dist/hl-agent.exe
+            agent/dist/hl-agent-linux-amd64
+            agent/dist/hl-agent-linux-arm64
+
+  build-android:
+    name: Build Signed Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.5.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.1"
+
+      - name: Install Android SDK 36 & Build-Tools 36.1.0
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0"
+
+      - name: Build and verify signed Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret is not configured"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+          chmod 600 /tmp/release.keystore
+          trap 'rm -f /tmp/release.keystore' EXIT
+
+          RAW_VER="${GITHUB_REF_NAME#v}"
+          HL_VERSION_NAME="$RAW_VER"
+          HL_VERSION_CODE="1"
+          if [[ "$RAW_VER" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            HL_VERSION_CODE="$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))"
+          else
+            HL_VERSION_NAME="0.0.0-$(git rev-parse --short HEAD)"
+          fi
+
+          ANDROID_KEYSTORE_PATH=/tmp/release.keystore \
+          HL_VERSION_NAME="$HL_VERSION_NAME" \
+          HL_VERSION_CODE="$HL_VERSION_CODE" \
+          gradle -p android :app:assembleRelease --console=plain --no-daemon
+
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          "${ANDROID_HOME}/build-tools/36.1.0/apksigner" verify --print-certs "$APK"
+          mkdir -p android-dist
+          cp "$APK" "android-dist/hongtang-live-${GITHUB_REF_NAME}.apk"
+          ls -lh android-dist/
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: android-dist/*.apk
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - build-agent
+      - build-android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+          fi

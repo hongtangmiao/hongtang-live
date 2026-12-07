@@ -17,7 +17,55 @@ permissions:
 
 jobs:
   test:
-    name: Go Test
+    name: Go Test (server & agent)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            agent/go.sum
+
+      - name: Check gofmt, go vet, and unit tests (server)
+        working-directory: server
+        env:
+          TZ: Asia/Shanghai
+          CGO_ENABLED: "0"
+        run: |
+          bad="$(gofmt -l .)"
+          if [ -n "$bad" ]; then
+            echo "Unformatted server files:"
+            echo "$bad"
+            exit 1
+          fi
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Check gofmt, go vet, and unit tests (agent)
+        working-directory: agent
+        env:
+          TZ: Asia/Shanghai
+          CGO_ENABLED: "0"
+        run: |
+          bad="$(gofmt -l .)"
+          if [ -n "$bad" ]; then
+            echo "Unformatted agent files:"
+            echo "$bad"
+            exit 1
+          fi
+          GOOS=linux go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=linux go test -count=1 ./...
+          GOOS=windows go test -c -o /dev/null .
+
+  e2e:
+    name: Playwright E2E (pages & admin)
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,24 +77,74 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
-      - name: Check gofmt, go vet, and run unit tests
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build server binary for E2E
         working-directory: server
         env:
-          TZ: Asia/Shanghai
           CGO_ENABLED: "0"
+        run: go build -o /tmp/hongtang-live .
+
+      - name: Install Playwright Chromium
         run: |
-          bad="$(gofmt -l .)"
-          if [ -n "$bad" ]; then
-            echo "Unformatted files:"
-            echo "$bad"
+          npm i --prefix /tmp/pw --no-audit --no-fund playwright-core@1.49.1
+          /tmp/pw/node_modules/.bin/playwright-core install chromium --with-deps
+
+      - name: Run Playwright E2E tests
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/hl-e2e-data /tmp/hl-e2e-daylog /tmp/e2e-out
+          DATA_DIR=/tmp/hl-e2e-data \
+          DAYLOG_DB=/tmp/hl-e2e-daylog/app.db \
+          DAYLOG_ROOT=/tmp/hl-e2e-daylog \
+          WEB_DIR="$PWD/web" \
+          PORT=8091 \
+          HOST=127.0.0.1 \
+          TZ=Asia/Shanghai \
+          HL_NE_SYNC=0 \
+          /tmp/hongtang-live > /tmp/hl-server.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill "$SRV_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8091/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8091/healthz >/dev/null
+
+          cp tests/e2e/pages.mjs tests/e2e/admin.mjs /tmp/pw/
+          echo "=== Running pages.mjs ==="
+          (cd /tmp/pw && node pages.mjs http://127.0.0.1:8091 /tmp/e2e-out)
+
+          CODE="$(grep -oE '设置码：[^[:space:]]+' /tmp/hl-server.log | sed 's/设置码：//' | tail -n 1)"
+          if [ -z "$CODE" ]; then
+            echo "Failed to extract admin setup code from server log:"
+            cat /tmp/hl-server.log
             exit 1
           fi
-          go vet ./...
-          go test -count=1 ./...
+          echo "=== Running admin.mjs ==="
+          (cd /tmp/pw && ADMIN_PW="ci-e2e-test-pw-1234" ADMIN_CODE="$CODE" node admin.mjs http://127.0.0.1:8091 /tmp/e2e-out)
+
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            /tmp/e2e-out
+            /tmp/hl-server.log
+          retention-days: 7
 
   docker:
     name: Build and Push Image
-    needs: test
+    needs:
+      - test
+      - e2e
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
