@@ -427,7 +427,7 @@ html[data-theme][data-ui="x2"] .x2-bar-trk i { display: block; height: 100% !imp
 
 html[data-theme][data-ui="x2"] .x2-agrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  grid-template-columns: repeat(var(--x2-acols, 5), minmax(0, 1fr));
   gap: 12px;
 }
 html[data-theme][data-ui="x2"] .x2-vi { text-decoration: none; color: inherit; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }

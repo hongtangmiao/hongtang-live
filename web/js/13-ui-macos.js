@@ -34,24 +34,14 @@
     win.style.setProperty('--min-y', dy + 'px');
   }
 
-  /* 渲染 Dock 右侧最小化窗口缩略图托盘 */
   function syncDockTray() {
-    const tray = document.getElementById('x2DockTray');
-    if (!tray) return;
-    const mins = x2Wins.filter(w => x2State[w.id].minimized);
-    tray.innerHTML = mins.map(w => `
-      <button class="x2-thumb" type="button" data-thumb="${w.id}" data-id="${w.id}" title="${esc(winTitle(w))}">
-        <span class="x2-thumb-tip">${esc(winTitle(w))}</span>
-        <span class="x2-thumb-bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
-        <span class="x2-thumb-body"><s style="width:72%"></s><s style="width:92%"></s><s style="width:55%"></s></span>
-        <span class="x2-thumb-badge"><i class="ti ${w.ti}"></i></span>
-      </button>`).join('');
+    if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderDockTray(x2Wins, x2State, winTitle);
   }
 
   const winTitle = w => (isZh() ? w.zh : w.ja);
 
-  function layoutDefault() {
-    if (window.HL_UI.isMobile() || x2MaxId || x2Animating) return;
+  function layoutDefault(force) {
+    if (window.HL_UI.isMobile() || x2MaxId || (!force && x2Animating)) return;
     const vw = window.innerWidth;
     const pad = 20, gap = 16;
     const maxW = Math.min(1680, vw - pad * 2);
@@ -96,44 +86,7 @@
   }
 
   function mountDetail(id) {
-    const body = document.getElementById('x2b-' + id);
-    if (!body) return;
-    returnStatsToHold();
-    const w = x2Wins.find(x => x.id === id);
-    if (!w) return;
-    const rt = w.route;
-
-    if (rt === 'stats') {
-      body.innerHTML = '<div class="x2-detail" id="x2DetailStats"></div>';
-      const box = document.getElementById('x2DetailStats');
-      const sp = document.getElementById('panel-stats');
-      if (sp && box) {
-        box.appendChild(sp);
-        sp.classList.add('live');
-        if (typeof ensureStatsInit === 'function') ensureStatsInit();
-        if (typeof window.rerenderStats === 'function') window.rerenderStats();
-      }
-      return;
-    }
-    if (rt === 'now' && typeof pageNow === 'function') {
-      body.innerHTML = `<div class="x2-detail">${pageNow()}</div>`;
-      if (typeof loadNow === 'function') loadNow();
-      return;
-    }
-    if (rt === 'music' && typeof pageMusic === 'function') {
-      body.innerHTML = `<div class="x2-detail">${pageMusic()}</div>`;
-      if (typeof loadMusic === 'function') loadMusic();
-      return;
-    }
-    if (rt === 'videos' && typeof pageVideos === 'function') {
-      body.innerHTML = `<div class="x2-detail">${pageVideos()}</div>`;
-      if (typeof loadVideos === 'function') loadVideos();
-      return;
-    }
-    if (rt === 'status' && typeof pageStatus === 'function') {
-      body.innerHTML = `<div class="x2-detail">${pageStatus()}</div>`;
-      if (typeof loadUptime === 'function') loadUptime();
-    }
+    if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.mountDetail(id, x2Wins, returnStatsToHold);
   }
 
   function updateTitlebarLabels() {
@@ -143,8 +96,20 @@
     });
   }
 
-  /* 柔和遮罩淡入 + GPU FLIP 滑行 + 遮罩淡出（缩小时先切回轻量总结再量尺寸，零闪现） */
+  function cancelFlip(win) {
+    if (!win) return;
+    clearTimeout(win._ft1);
+    clearTimeout(win._ft2);
+    win._fgen = (win._fgen || 0) + 1;
+    win.classList.remove('is-flipping', 'is-veiled');
+    win.style.transition = '';
+    win.style.transform = '';
+  }
+
+  /* 柔和遮罩淡入 + GPU FLIP 滑行 + 遮罩淡出 */
   function flipWindow(win, mutate, onSwap, onDone) {
+    cancelFlip(win);
+    const gen = win._fgen;
     win.classList.add('is-veiled');
     const first = win.getBoundingClientRect();
     mutate();
@@ -159,14 +124,32 @@
     void win.offsetWidth;
     win.style.transition = '';
     win.style.transform = '';
-    setTimeout(() => {
+    win._ft1 = setTimeout(() => {
+      if (win._fgen !== gen) return;
       win.classList.remove('is-flipping');
       if (onSwap) onSwap();
-      setTimeout(() => {
+      win._ft2 = setTimeout(() => {
+        if (win._fgen !== gen) return;
         win.classList.remove('is-veiled');
         if (onDone) onDone();
       }, 90);
     }, 330);
+  }
+
+  function exitMaxImmediate(id) {
+    const rootEl = document.getElementById('x2Root');
+    const win = document.getElementById('x2w-' + id);
+    if (!win) return;
+    cancelFlip(win);
+    returnStatsToHold();
+    x2Animating = false;
+    if (x2MaxId === id) x2MaxId = null;
+    x2State[id].max = false;
+    win.classList.remove('is-max', 'is-veiled', 'is-flipping');
+    if (rootEl && !x2MaxId) rootEl.classList.remove('has-max');
+    if (!x2UserMoved && !x2MaxId) layoutDefault(true);
+    x2LastSig = '';
+    paint();
   }
 
   function toggleFullscreen(id) {
@@ -175,11 +158,13 @@
     if (!win) return;
 
     const entering = !x2State[id].max;
+    let demoted = false;
     x2Wins.forEach(w => {
       if (w.id !== id && x2State[w.id].max) {
         x2State[w.id].max = false;
         const el = document.getElementById('x2w-' + w.id);
-        if (el) el.classList.remove('is-max', 'is-veiled');
+        if (el) { cancelFlip(el); el.classList.remove('is-max', 'is-veiled'); }
+        demoted = true;
       }
     });
     returnStatsToHold();
@@ -190,6 +175,10 @@
       x2State[id].open = true;
       x2State[id].minimized = false;
       x2State[id].max = true;
+      if (demoted && window.HL_X2_VIEWS) {
+        x2LastSig = '';
+        window.HL_X2_VIEWS.renderSummaries(x2MaxId, isZh());
+      }
       win.style.zIndex = ++x2Z;
       if (rootEl) rootEl.classList.add('has-max');
       syncDockTray();
@@ -206,13 +195,17 @@
       x2MaxId = null;
       x2State[id].max = false;
       if (rootEl) rootEl.classList.remove('has-max');
-      // 关键：在遮罩盖住状态下先切回总结 DOM 再移去 is-max，这样 last 就是真实小窗高度，彻底消灭结尾闪现
+      // 关键：先移去 is-max 并恢复小窗宽度，再渲染总结 DOM，避免按全屏宽度算出过多番剧卡片导致缩小后变大卡片
       flipWindow(win, () => {
-        paint();
         win.classList.remove('is-max');
+        if (!x2UserMoved) layoutDefault(true);
+        x2LastSig = '';
+        paint();
       }, null, () => {
         x2Animating = false;
         if (!x2UserMoved && !x2MaxId) layoutDefault();
+        x2LastSig = '';
+        paint();
       });
     }
     updateTitlebarLabels();
@@ -301,14 +294,14 @@
       const id = b.dataset.id, act = b.dataset.act;
       const win = document.getElementById('x2w-' + id);
       if (act === 'close') {
-        if (x2State[id].max) toggleFullscreen(id);
+        if (x2State[id].max) exitMaxImmediate(id);
         x2State[id].open = false;
         x2State[id].minimized = false;
         win.classList.remove('is-minimized');
         win.classList.add('is-closed');
         syncDots();
       } else if (act === 'min') {
-        if (x2State[id].max) toggleFullscreen(id);
+        if (x2State[id].max) exitMaxImmediate(id);
         x2State[id].open = true;
         x2State[id].minimized = true;
         syncDockTray();
@@ -405,17 +398,19 @@
   }
 
   function resetAll() {
-    if (x2MaxId) toggleFullscreen(x2MaxId);
+    if (x2MaxId) exitMaxImmediate(x2MaxId);
     x2UserMoved = false;
     x2LastSig = '';
     x2Wins.forEach((w, i) => {
       x2State[w.id] = { open: true, minimized: false, max: false };
       const win = document.getElementById('x2w-' + w.id);
       if (!win) return;
+      cancelFlip(win);
       win.classList.remove('is-closed', 'is-minimized', 'is-max');
       win.style.zIndex = i + 1;
     });
-    layoutDefault();
+    layoutDefault(true);
+    paint();
     syncDockTray();
     syncDots();
   }
@@ -455,10 +450,12 @@
     const hrEl = document.getElementById('x2MbHr');
     if (hrEl) hrEl.textContent = (h && h.hr_live != null) ? `${h.hr_live} bpm` : '';
 
+    const ba = document.getElementById('x2b-anime');
     const sig = [
       zh ? 'zh' : 'ja',
       x2MaxId || '',
       window.innerWidth,
+      ba ? ba.clientWidth : 0,
       d ? d.updated : '',
       v ? `${v.now}|${v.stale}|${v.dur_text}` : '',
       h ? `${h.hr_live}|${h.sleep_min}|${h.stress}|${h.spo2}` : '',

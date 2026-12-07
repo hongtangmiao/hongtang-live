@@ -60,6 +60,60 @@ const x2Len = await page.evaluate(() => (document.getElementById('x2Root')?.inne
 if (x2Len === 0) fails.push('[x2] 桌面默认 X2 视图 #x2Root 是空的');
 await shot('x2-desktop');
 console.log(`桌面默认 X2：正文 ${x2Len} 字`);
+// 回归测试：追番窗口全屏后缩小（及全屏时经 Dock 切其他窗口）不应残留详情或把卡片撑成多行/大卡片
+step = 'X2 追番窗口缩放回归';
+await page.evaluate(() => {
+  if (typeof viState !== 'undefined') {
+    window.__e2eOrigVi = viState.data;
+    viState.data = {
+      ok: true, updated: 'e2e-test',
+      stats: { watching: 12, watched: 0, total: 12 },
+      sources: {},
+      items: Array.from({ length: 12 }, (_, i) => ({
+        title: `测试番剧 ${i + 1}`, status: 'watching', epWatched: 3, epTotal: 12, score: 8.2, rate: 8, sources: ['bgm'],
+      })),
+    };
+    if (window.HL_X2) window.HL_X2.paint();
+  }
+});
+await page.locator('#x2w-anime .x2-l-g').click();
+await page.waitForTimeout(500);
+await page.locator('#x2w-anime .x2-l-g').click();
+await page.waitForTimeout(550);
+const shrinkCheck = await page.evaluate(() => {
+  const w = document.getElementById('x2w-anime');
+  const cards = [...document.querySelectorAll('#x2b-anime .x2-vi')];
+  const tops = cards.map(c => Math.round(c.getBoundingClientRect().top));
+  const widths = cards.map(c => Math.round(c.getBoundingClientRect().width));
+  return {
+    isMax: w ? w.classList.contains('is-max') : true,
+    hasDetail: !!document.querySelector('#x2b-anime .x2-detail'),
+    count: cards.length,
+    rows: new Set(tops).size,
+    maxW: widths.length ? Math.max(...widths) : 0,
+  };
+});
+console.log('X2 追番缩小检查：', JSON.stringify(shrinkCheck));
+if (shrinkCheck.isMax || shrinkCheck.hasDetail) fails.push(`[x2-anime] 缩小后未恢复总结视图：${JSON.stringify(shrinkCheck)}`);
+if (shrinkCheck.count < 2 || shrinkCheck.rows !== 1) fails.push(`[x2-anime] 缩小后应保持单行展示：${JSON.stringify(shrinkCheck)}`);
+if (shrinkCheck.maxW > 220) fails.push(`[x2-anime] 缩小后卡片过宽（变成大卡片）：${JSON.stringify(shrinkCheck)}`);
+
+// 回归测试 2：追番全屏时点 Dock 切别的窗口再退出，追番小窗不应残留 .x2-detail
+await page.locator('#x2w-anime .x2-l-g').click();
+await page.waitForTimeout(500);
+await page.locator('#x2Dock .x2-ditem[data-id="now"]').click();
+await page.waitForTimeout(500);
+await page.locator('#x2w-now .x2-l-g').click();
+await page.waitForTimeout(550);
+const dockSwitchHasDetail = await page.evaluate(() => !!document.querySelector('#x2b-anime .x2-detail'));
+if (dockSwitchHasDetail) fails.push('[x2-anime] 全屏切 Dock 后追番小窗残留全屏详情 .x2-detail');
+await page.evaluate(() => {
+  if (typeof viState !== 'undefined' && '__e2eOrigVi' in window) {
+    viState.data = window.__e2eOrigVi;
+    delete window.__e2eOrigVi;
+  }
+});
+
 await page.evaluate(() => { if (window.HL_UI) window.HL_UI.setMode('classic'); });
 await page.waitForTimeout(400);
 const scripts = await page.evaluate(() => [...document.scripts].map(s => s.getAttribute('src')).filter(Boolean));

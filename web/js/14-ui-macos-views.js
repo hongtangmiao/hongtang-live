@@ -89,10 +89,14 @@
     }
 
     if (x2MaxId !== 'anime') {
+      const wAnime = document.getElementById('x2w-anime');
       const bAnime = document.getElementById('x2b-anime');
-      if (bAnime) {
+      if (bAnime && !(wAnime && wAnime.classList.contains('is-max'))) {
         const cs = getComputedStyle(bAnime);
-        const innerW = bAnime.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const winW = wAnime ? (parseFloat(wAnime.style.width) || wAnime.clientWidth) : 0;
+        const boxW = bAnime.clientWidth > 0 ? Math.min(bAnime.clientWidth, winW || bAnime.clientWidth) : winW;
+        const innerW = Math.floor(boxW - padX - 2);
         const limit = innerW > 0
           ? Math.max(2, Math.floor((innerW + 12) / (144 + 12)))
           : (window.innerWidth >= 1440 ? 6 : 4);
@@ -100,7 +104,7 @@
           ? viState.data.items.filter(x => x.status === 'watching').slice(0, limit)
           : [];
         bAnime.innerHTML = !items.length ? `<div style="color:var(--os-muted)">${zh ? '正在读取追番列表…' : '読み込み中…'}</div>` :
-          `<div class="x2-agrid">${items.map(it => {
+          `<div class="x2-agrid" style="--x2-acols:${limit}">${items.map(it => {
             const cov = it.cover || it.fallbackCover || '';
             const ep = viEpText(it);
             const sc = it.rate > 0 ? `★${it.rate}` : (it.score > 0 ? `★${Number(it.score).toFixed(1)}` : '');
@@ -194,5 +198,59 @@
     });
   }
 
-  window.HL_X2_VIEWS = { renderSummaries, renderOsPop, renderCcPop, renderCalPop };
+  function renderDockTray(x2Wins, x2State, winTitle) {
+    const tray = document.getElementById('x2DockTray');
+    if (!tray) return;
+    const mins = x2Wins.filter(w => x2State[w.id].minimized);
+    tray.innerHTML = mins.map(w => `
+      <button class="x2-thumb" type="button" data-thumb="${w.id}" data-id="${w.id}" title="${esc(winTitle(w))}">
+        <span class="x2-thumb-tip">${esc(winTitle(w))}</span>
+        <span class="x2-thumb-bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
+        <span class="x2-thumb-body"><s style="width:72%"></s><s style="width:92%"></s><s style="width:55%"></s></span>
+        <span class="x2-thumb-badge"><i class="ti ${w.ti}"></i></span>
+      </button>`).join('');
+  }
+
+  function mountDetail(id, x2Wins, returnStatsToHold) {
+    const body = document.getElementById('x2b-' + id);
+    if (!body) return;
+    returnStatsToHold();
+    const w = x2Wins.find(x => x.id === id);
+    if (!w) return;
+    const rt = w.route;
+
+    if (rt === 'stats') {
+      body.innerHTML = '<div class="x2-detail" id="x2DetailStats"></div>';
+      const box = document.getElementById('x2DetailStats');
+      const sp = document.getElementById('panel-stats');
+      if (sp && box) {
+        box.appendChild(sp);
+        sp.classList.add('live');
+        if (typeof ensureStatsInit === 'function') ensureStatsInit();
+        if (typeof window.rerenderStats === 'function') window.rerenderStats();
+      }
+      return;
+    }
+    if (rt === 'now' && typeof pageNow === 'function') {
+      body.innerHTML = `<div class="x2-detail">${pageNow()}</div>`;
+      if (typeof loadNow === 'function') loadNow();
+      return;
+    }
+    if (rt === 'music' && typeof pageMusic === 'function') {
+      body.innerHTML = `<div class="x2-detail">${pageMusic()}</div>`;
+      if (typeof loadMusic === 'function') loadMusic();
+      return;
+    }
+    if (rt === 'videos' && typeof pageVideos === 'function') {
+      body.innerHTML = `<div class="x2-detail">${pageVideos()}</div>`;
+      if (typeof loadVideos === 'function') loadVideos();
+      return;
+    }
+    if (rt === 'status' && typeof pageStatus === 'function') {
+      body.innerHTML = `<div class="x2-detail">${pageStatus()}</div>`;
+      if (typeof loadUptime === 'function') loadUptime();
+    }
+  }
+
+  window.HL_X2_VIEWS = { renderSummaries, renderDockTray, mountDetail, renderOsPop, renderCcPop, renderCalPop };
 })();
