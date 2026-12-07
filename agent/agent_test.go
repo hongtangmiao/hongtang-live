@@ -238,13 +238,15 @@ func TestMusicPayload(t *testing.T) {
 	eq(t, "浏览器只有歌手没专辑", musicPayload(MediaInfo{Status: "Playing", App: "chrome", Title: "歌", Artist: "人"})["reason"], "video")
 	eq(t, "浏览器有歌手有专辑", musicPayload(MediaInfo{Status: "Playing", App: "chrome", Title: "歌", Artist: "人", Album: "专辑"})["playing"], true)
 	eq(t, "X 视频（歌手是账号名、没有专辑）", musicPayload(MediaInfo{Status: "Playing", App: "msedge", Title: "某个视频", Artist: "@someone"})["reason"], "video")
+	eq(t, "Edge AUMID 网页视频", musicPayload(MediaInfo{Status: "Playing", App: "Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge", Title: "某个视频", Artist: "@someone"})["reason"], "video")
 	eq(t, "标题里带站点名", musicPayload(MediaInfo{Status: "Playing", App: "chrome", Title: "标题 - x.com", Artist: "人", Album: "专辑"})["reason"], "video")
+	eq(t, "Folia 音乐软件", musicPayload(MediaInfo{Status: "Playing", App: "folia.exe", Title: "歌"})["playing"], true)
 	eq(t, "音乐软件标成视频也照收", musicPayload(MediaInfo{Status: "Playing", App: "spotify", Title: "播客", Artist: "人", PlaybackType: 2})["playing"], true)
 	eq(t, "网页视频", musicPayload(MediaInfo{Status: "Playing", App: "Chrome", Title: "视频"})["reason"], "video")
 	eq(t, "明确是视频", musicPayload(MediaInfo{Status: "Playing", App: "PotPlayerMini64.exe", Title: "片子", PlaybackType: 2})["reason"], "video")
 	eq(t, "没标题", musicPayload(MediaInfo{Status: "Playing", App: "spotify"})["reason"], "unknown")
 	eq(t, "MPRIS 名字", mprisApp("org.mpris.MediaPlayer2.chromium.instance1234"), "chromium")
-	eq(t, "浏览器", isBrowser("msedge.exe") && isBrowser("firefox") && !isBrowser("code.exe") && !isBrowser("ArcSoft.exe"), true)
+	eq(t, "浏览器", isBrowser("msedge.exe") && isBrowser("firefox") && isBrowser("Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge") && isBrowser("Chrome._crx_abc") && isBrowser("google-chrome") && !isBrowser("code.exe") && !isBrowser("ArcSoft.exe") && !isBrowser("ZenlessZoneZero.exe"), true)
 }
 
 func TestFindBucket(t *testing.T) {
@@ -330,6 +332,15 @@ func TestPairAndReport(t *testing.T) {
 	a.reportOnce()
 	eq(t, "锁屏：离开", srv.last()["activity"].(M)["idle"], true)
 	p.locked = false
+
+	// 让 AW URL 过期（LatestURL 返回空），确保真正走 looksLikeVideoPageTitle 分支而非被 B 站 URL 短路
+	aw.urlTS = time.Now().Add(-10 * time.Minute)
+	p.win = WinInfo{App: "chrome.exe", Title: "某推文 / X - Google Chrome"}
+	p.media = MediaInfo{Status: "Playing", App: "chrome.exe", Title: "晚安", Artist: "某推主", Album: "某专辑"}
+	a.reportOnce()
+	eq(t, "浏览器前台是 X 页面时拦截视频", srv.last()["music"].(M)["reason"], "video")
+	p.media = MediaInfo{Status: "none"}
+	aw.urlTS = time.Now()
 
 	p.win = WinInfo{App: "chrome.exe", Title: "视频"}
 	a.reportOnce()

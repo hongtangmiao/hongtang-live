@@ -39,7 +39,9 @@ type Platform interface {
 /* ---------------- 音乐：和原来 live_agent.music_payload 一样的判断 ---------------- */
 
 var musicApps = []string{"cloudmusic", "netease", "qqmusic", "spotify", "foobar", "music.ui", "aimp", "groove", "cider", "kugou", "kuwo",
-	"rhythmbox", "elisa", "amberol", "lollypop", "clementine", "strawberry", "audacious", "deadbeef", "yesplaymusic", "feishin", "mpd"}
+	"rhythmbox", "elisa", "amberol", "lollypop", "clementine", "strawberry", "audacious", "deadbeef", "yesplaymusic", "feishin", "mpd",
+	"folia", "mygo", "applemusic", "lx-music", "listen1", "musicbee", "symfonium", "finamp", "plexamp", "navidrome",
+	"tidal", "deezer", "qobuz"}
 
 // 视频站 / 视频应用的痕迹。出现在标题、歌手、专辑或应用名里就不当音乐。
 // 浏览器的媒体会话是网页自己塞进来的：X、微博这类站点会把账号名填进 artist，
@@ -48,7 +50,8 @@ var videoHints = []string{
 	"x.com", "twitter", "pornhub", "xvideos", "xnxx", "missav", "hanime", "nhentai",
 	"spankbang", "eporner", "javbus", "bilibili", "b23.tv", "douyin", "tiktok",
 	"youtube", "youtu.be", "netflix", "iqiyi", "youku", "v.qq.com", "mgtv",
-	"acfun", "nicovideo", "twitch", "dailymotion", "weibo",
+	"acfun", "nicovideo", "twitch", "dailymotion", "weibo", "xiaohongshu",
+	"fanbox", "fantia", "ci-en",
 }
 
 func looksLikeVideo(s string) bool {
@@ -59,6 +62,18 @@ func looksLikeVideo(s string) bool {
 		}
 	}
 	return false
+}
+
+func looksLikeVideoPageTitle(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return false
+	}
+	if looksLikeVideo(low) {
+		return true
+	}
+	return strings.HasSuffix(low, " / x") || strings.Contains(low, " / x - ") ||
+		strings.HasSuffix(low, " / twitter") || strings.Contains(low, " / twitter - ")
 }
 
 func musicPayload(m MediaInfo) M {
@@ -119,10 +134,37 @@ func mprisApp(n string) string {
 // 和服务端 server/dlconfig.go 的 privacy.browser_apps 保持同一份名单，改一边要改另一边
 var browserApps = []string{"chrome", "msedge", "edge", "firefox", "brave", "arc", "vivaldi", "opera", "chromium", "librewolf", "zen", "floorp", "safari"}
 
+func hasTokenWord(s, tok string) bool {
+	for i := 0; i <= len(s)-len(tok); {
+		idx := strings.Index(s[i:], tok)
+		if idx < 0 {
+			return false
+		}
+		pos := i + idx
+		leftOK := pos == 0 || s[pos-1] < 'a' || s[pos-1] > 'z'
+		end := pos + len(tok)
+		rightOK := end == len(s) || s[end] < 'a' || s[end] > 'z'
+		if leftOK && rightOK {
+			return true
+		}
+		i = pos + 1
+	}
+	return false
+}
+
 func isBrowser(app string) bool {
-	a := strings.ToLower(strings.TrimSuffix(strings.ToLower(app), ".exe"))
+	a := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(app), ".exe"))
+	if a == "" {
+		return false
+	}
 	for _, b := range browserApps {
-		if a == b || strings.HasPrefix(a, b+"-") || strings.HasPrefix(a, b+"_") {
+		if len(b) <= 3 {
+			if hasTokenWord(a, b) {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(a, b) {
 			return true
 		}
 	}
@@ -358,6 +400,8 @@ func (a *Agent) buildLive() M {
 	if wantMus || (wantAct && cfg.Report.IdleMin > 0) {
 		media = a.plat.Media()
 	}
+	var pageURL, pageTitle string
+	fgBrowser := false
 	if wantAct {
 		w := a.plat.Window()
 		if w.Unsupported {
@@ -379,16 +423,31 @@ func (a *Agent) buildLive() M {
 			body["activity"] = M{"idle": true}
 		default:
 			act := M{"app": w.App, "title": w.Title}
-			if isBrowser(w.App) && cfg.Report.AW {
-				if u := newAW(cfg.AWURL).LatestURL(); u != "" {
-					act["url"] = u
+			if isBrowser(w.App) {
+				fgBrowser, pageTitle = true, w.Title
+				if cfg.Report.AW {
+					if u := newAW(cfg.AWURL).LatestURL(); u != "" {
+						act["url"] = u
+						pageURL = u
+					}
 				}
 			}
 			body["activity"] = act
 		}
 	}
 	if wantMus {
-		body["music"] = musicPayload(media)
+		if media.Status == "Playing" && isBrowser(media.App) {
+			if pageURL == "" && !wantAct && cfg.Report.AW {
+				pageURL = newAW(cfg.AWURL).LatestURL()
+			}
+			if looksLikeVideo(pageURL) || (fgBrowser && looksLikeVideoPageTitle(pageTitle)) {
+				body["music"] = M{"playing": false, "reason": "video"}
+			} else {
+				body["music"] = musicPayload(media)
+			}
+		} else {
+			body["music"] = musicPayload(media)
+		}
 	}
 	_ = st
 	return body

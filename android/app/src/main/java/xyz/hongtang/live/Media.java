@@ -17,11 +17,18 @@ import java.util.List;
  * 判断「是不是音乐」和电脑端一样：已知的音乐 App 才算，视频 App 一律当视频。
  */
 final class Media {
-    private static final String[] MUSIC = {"cloudmusic", "netease", "qqmusic", "kugou", "kuwo", "spotify", "music", "migu",
+    private static final String[] MUSIC = {"cloudmusic", "netease", "qqmusic", "kugou", "kuwo", "spotify", "migu",
             "xiami", "poweramp", "musicolet", "salt", "apple.android.music", "neteasecloudmusic", "yesplaymusic",
-            "mediacenter", "com.huawei.music"};
-    private static final String[] VIDEO = {"tv.danmaku.bili", "bilibili", "com.ss.android.ugc", "youtube", "qqlive", "youku", "iqiyi",
-            "mgtv", "kuaishou", "com.netflix", "video", "player", "douyu", "huya", "twitch", "tencent.mm", "com.tencent.mobileqq"};
+            "mediacenter", "com.huawei.music", "android.music", "samsung.android.app.music", "oppo.music", "vivo.music",
+            "miui.player", "musicplayer", "folia", "mygo", "foobar", "symfonium", "plexamp", "finamp", "navidrome",
+            "tidal", "deezer", "qobuz", "lxmusic", "listen1", "simpmusic", "ytmusic", "youtube.music"};
+    private static final String[] VIDEO = {"tv.danmaku.bili", "bilibili", "com.ss.android.ugc", "zhiliaoapp", "musically",
+            "youtube", "qqlive", "youku", "iqiyi", "mgtv", "kuaishou", "com.netflix", "video", "player", "douyu", "huya",
+            "twitch", "tencent.mm", "com.tencent.mobileqq", "twitter", "weibo", "com.xingin.xhs", "xiaohongshu",
+            "instagram", "reddit", "zhihu", "tieba", "telegram", "discord", "tiktok", "chrome", "firefox", "emmx",
+            "brave", "opera", "browser", "quark", "ucmobile", "mark.via", "vivaldi", "kiwi"};
+    private static final String[] VIDEO_HINTS = {"x.com", "twitter", "bilibili", "b23.tv", "douyin", "tiktok", "youtube", "youtu.be",
+            "weibo", "xiaohongshu", "pornhub", "xvideos", "missav", "hanime", "fanbox", "fantia", "ci-en", "nsfw"};
 
     static boolean permitted(Context c) {
         String s = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
@@ -65,8 +72,9 @@ final class Media {
                 n.payload.put("playing", false).put("reason", "unknown");
                 return n;
             }
-            boolean music = has(pkg, MUSIC) || (!artist.isEmpty() && !has(pkg, VIDEO));
-            if (has(pkg, VIDEO) && !has(pkg, MUSIC)) music = false;
+            boolean knownMusic = has(pkg, MUSIC);
+            boolean blocked = !knownMusic && (has(pkg, VIDEO) || has((title + "\n" + artist + "\n" + album).toLowerCase(), VIDEO_HINTS));
+            boolean music = knownMusic || (!artist.isEmpty() && !blocked);
             if (!music) {
                 n.payload.put("playing", false).put("reason", "video");
                 return n;
