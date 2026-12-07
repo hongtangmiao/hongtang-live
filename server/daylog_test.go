@@ -16,15 +16,11 @@ func setupDL(t *testing.T, showTitle bool) {
 	dataDir = t.TempDir()
 	c := &Config{}
 	fillDefaults(c)
-	c.Daylog = normalizeDaylog(nil)
-	asM(c.Daylog["live"])["public_show_title"] = showTitle
-	asM(c.Daylog["live"])["token"] = "test-token"
-	asM(c.Daylog["music"])["api_base"] = "" // 测试不上网
-	c.DaylogWriter = true
-	c.DaylogDB = filepath.Join(dataDir, "app.db")
+	c.Live["public_show_title"] = showTitle
+	c.NetEase.API = "" // 测试不上网
 	setConfig(c)
-	resetDaylogDB()
-	t.Cleanup(resetDaylogDB)
+	resetAppDB()
+	t.Cleanup(resetAppDB)
 	loadStatusTexts()
 }
 
@@ -101,7 +97,7 @@ func TestCategories(t *testing.T) {
 
 func TestBrowserUnion(t *testing.T) {
 	setupDL(t, false)
-	d := normalizeDaylog(M{"privacy": M{"browser_apps": []any{"firefox"}}})
+	d := normalizeActivityMap(M{"privacy": M{"browser_apps": []any{"firefox"}}})
 	got := dList(d, "privacy", "browser_apps")
 	if got[0] != "firefox" || !strings.Contains(strings.Join(got, ","), "chrome") {
 		t.Errorf("chrome 被补回: %v", got)
@@ -208,7 +204,7 @@ func TestMedia(t *testing.T) {
 	if items := buildMedia(); len(items) == 0 || items[0]["state"] != "focus" {
 		t.Errorf("刚看过直播 -> focus: %v", items)
 	}
-	db := daylogDB()
+	db := appDB()
 	_, _ = db.Exec("UPDATE media SET last_focus=?, last_seen=? WHERE key=?", isoSec(now.Add(-200*time.Second)), isoSec(now), "live:live.bilibili.com")
 	if items := buildMedia(); len(items) != 0 {
 		t.Errorf("超过 120 秒不再出直播卡: %v", items)
@@ -250,7 +246,7 @@ func TestHealthCloud(t *testing.T) {
 	_ = addHealth("sleep_duration", now, 500, "")
 	eq(t, "同 metric 同 ts 幂等", healthView()["sleep_min"], 500.0)
 	var n int
-	_ = daylogDB().QueryRow("SELECT COUNT(*) FROM health_metrics WHERE metric='sleep_avg_hrv'").Scan(&n)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM health_metrics WHERE metric='sleep_avg_hrv'").Scan(&n)
 	eq(t, "HRV 仍留在库里", n, 1)
 	setupDL(t, false)
 	eq(t, "无数据返回空", len(healthView()), 0)
@@ -321,7 +317,7 @@ func TestSegments(t *testing.T) {
 	addS(t, d, d+"T10:00:30+08:00", "code", "在用 VS Code", "在用 VS Code", "写代码", "")
 	addS(t, d, d+"T10:01:00+08:00", "chrome", "在看 x.com", "在用 Chrome", "浏览", "")
 	addS(t, d, d+"T10:10:00+08:00", "chrome", "在看 x.com", "在用 Chrome", "浏览", "") // 超过 gap：新起一段
-	rows, _ := daylogDB().Query("SELECT app, dur FROM live ORDER BY id")
+	rows, _ := appDB().Query("SELECT app, dur FROM live ORDER BY id")
 	var got []string
 	for rows.Next() {
 		var a string
@@ -333,35 +329,25 @@ func TestSegments(t *testing.T) {
 	eq(t, "分段与补时长", strings.Join(got, ","), "code:60,chrome:0,chrome:0")
 }
 
-func TestFreshDaylogAutoCreate(t *testing.T) {
-	t.Setenv("DAYLOG_WRITER", "")
-	if !configFromEnv().DaylogWriter {
-		t.Fatal("全新部署 configFromEnv 默认应开启 DaylogWriter")
-	}
-	t.Setenv("DAYLOG_WRITER", "false")
-	if configFromEnv().DaylogWriter {
-		t.Fatal("显式设置 DAYLOG_WRITER=false 时应关闭")
-	}
+func TestFreshDBAutoCreate(t *testing.T) {
 	dir := t.TempDir()
+	dataDir = filepath.Join(dir, "nested", "data")
 	c := &Config{}
 	fillDefaults(c)
-	c.Daylog = normalizeDaylog(nil)
-	asM(c.Daylog["site"])["owner"] = "小明"
-	c.DaylogWriter = true
-	c.DaylogDB = filepath.Join(dir, "nested", "data", "app.db")
+	c.Profile.Name = "小明"
 	setConfig(c)
-	resetDaylogDB()
-	t.Cleanup(resetDaylogDB)
+	resetAppDB()
+	t.Cleanup(resetAppDB)
 
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
-		t.Fatal("全新嵌套路径下 daylogDB 应自动建目录并初始化数据库")
+		t.Fatal("全新嵌套路径下 appDB 应自动建目录并初始化数据库")
 	}
-	feed := getDaylogFeed(db)
+	feed := getFeed(db)
 	if feed == nil || !truthy(feed["ok"]) {
-		t.Fatalf("getDaylogFeed 失败: %v", feed)
+		t.Fatalf("getFeed 失败: %v", feed)
 	}
-	eq(t, "空库文案用配置的 owner", toStr(asM(feed["view"])["now"]), "还没有收到 小明 的活动")
+	eq(t, "空库文案用 profile.name", toStr(asM(feed["view"])["now"]), "还没有收到 小明 的活动")
 }
 
 func TestStatusTextsAndRegexInvariants(t *testing.T) {

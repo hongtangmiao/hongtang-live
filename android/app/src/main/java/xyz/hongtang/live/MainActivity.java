@@ -350,7 +350,6 @@ public class MainActivity extends Activity {
             s.append("心率：").append(HrModule.status)
                     .append(hrAgo >= 0 && hrAgo < 120 ? " · " + HrModule.lastBpm + " bpm" : "").append('\n');
         }
-        if (!AgentService.writer) s.append("服务器还没接管 daylog：「在用什么」暂时写不进去\n");
         if (!AgentService.lastError.isEmpty()) s.append("问题：").append(AgentService.lastError);
         tStatus.setText(s.toString().trim());
         tStatus.setTextColor(AgentService.lastError.isEmpty() ? LINE : RED);

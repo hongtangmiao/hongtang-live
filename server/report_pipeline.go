@@ -19,7 +19,7 @@ import (
 /* ---------------- 流水线（daily.process_file / run_pending / run_weekly） ---------------- */
 
 func readBlocklist() []string {
-	b, err := os.ReadFile(dlPath("blocklist.txt"))
+	b, err := os.ReadFile(dataPath("blocklist.txt"))
 	if err != nil {
 		return nil
 	}
@@ -110,15 +110,15 @@ func processFile(path string, cfg M, useLLM bool) (*OM, error) {
 	if err := saveReport(d, day, analysis, md); err != nil {
 		return nil, err
 	}
-	if dlRoot() != "" {
-		_ = os.MkdirAll(dlPath("reports"), 0o755)
-		_ = os.WriteFile(dlPath("reports", d+".md"), []byte(md), 0o644)
+	if dataDir != "" {
+		_ = os.MkdirAll(dataPath("reports"), 0o755)
+		_ = os.WriteFile(dataPath("reports", d+".md"), []byte(md), 0o644)
 	}
 	tgOnDaily(cfg, day, orEmptyOM(analysis))
 
 	// 原始数据归档到 raw/；分析成功才从 inbox 删掉（失败的留着，下次再试）
-	if dlRoot() != "" {
-		if err := writeGzip(dlPath("raw", d+".json.gz"), rawJSON); err != nil {
+	if dataDir != "" {
+		if err := writeGzip(dataPath("raw", d+".json.gz"), rawJSON); err != nil {
 			dlLog("归档 raw 失败：" + err.Error())
 		} else if pyTruthy(analysis) {
 			_ = os.Remove(path)
@@ -143,11 +143,11 @@ func writeGzip(path string, data []byte) error {
 // runPending：处理 inbox。已有（带分析的）日报的日期直接跳过；处理失败的改名 .json.failed
 func runPending(force, useLLM bool) int {
 	cfg := dlCfg()
-	if dlRoot() == "" {
-		dlLog("没有配置 daylog 目录（daylog_root），跳过")
+	if dataDir == "" {
+		dlLog("没有配置数据目录（DATA_DIR），跳过")
 		return 1
 	}
-	files, _ := filepath.Glob(dlPath("inbox", "*.json"))
+	files, _ := filepath.Glob(dataPath("inbox", "*.json"))
 	sort.Strings(files)
 	if len(files) == 0 {
 		dlLog("inbox 是空的")
@@ -349,7 +349,7 @@ func parseJSONLoose(text string) *OM {
 var llmSleep = time.Sleep // 测试里换成不睡
 
 func chatJSON(cfg M, system, user string) (*OM, error) {
-	if os.Getenv("HL_FAKE_LLM") == "1" || os.Getenv("DAYLOG_FAKE") == "1" {
+	if os.Getenv("HL_FAKE_LLM") == "1" {
 		return nil, errFakeLLM
 	}
 	key := os.Getenv("DEEPSEEK_API_KEY")

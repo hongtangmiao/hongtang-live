@@ -1,4 +1,4 @@
-// 设置页（/admin）浏览器测试：走一遍首次设置或登录，进到设置页后检查三块（主设置、daylog、设备）都出来了。
+// 设置页（/admin）浏览器测试：走一遍首次设置或登录，进到设置页后检查各区块（设备、站点、音乐、系统资源、日报与隐私、健康、管理员密码）都出来了。
 // 用法（NAS 上）：SPEC=admin.mjs ADMIN_PW=<密码> [ADMIN_CODE=<设置码>] [EXPECT_UI=<数>] tests/e2e/run.sh [网址] [截图目录]
 //   测试实例的管理员密码清空时页面是「首次设置」，要给 ADMIN_CODE（容器日志里的设置码）；有密码时直接登录。
 //   只看页面能不能显示，不点任何「保存」。
@@ -14,7 +14,7 @@ const BASE = (process.argv[2] || 'http://127.0.0.1:8091').replace(/\/$/, '');
 const OUT = process.argv[3] || path.join(path.dirname(new URL(import.meta.url).pathname), 'screenshots');
 const PW = process.env.ADMIN_PW || '';
 const CODE = process.env.ADMIN_CODE || '';
-const MUST_H2 = ['站点与个人资料', '系统资源', '管理员密码', 'daylog · 日报', 'daylog · 公开页与隐私', 'daylog · 健康与音乐', '设备'];
+const MUST_H2 = ['站点与个人资料', '网易云音乐', '系统资源', '日报与定时任务', '此刻与隐私规则', '健康同步（Intervals.icu）', '管理员密码', '设备'];
 const SETTLE_MS = 3000;
 
 fs.mkdirSync(OUT, { recursive: true });

@@ -10,30 +10,27 @@ import (
 )
 
 /*
- * 日报流水线（对照 daylog/app/daily.py、llm.py、plugins/telegram.py、server.py 的 scheduler_loop / icu_sync）：
- *   inbox/*.json（ActivityWatch 导出）→ 聚合 → DeepSeek → reports 表 + reports/*.md → Telegram
- * 只有 daylog_writer=true 时定时任务才会跑，免得和原 daylog 容器同时推送。
+ * 日报流水线：
+ *   data/inbox/*.json（ActivityWatch 导出）→ 聚合 → DeepSeek → reports 表 + data/reports/*.md → Telegram
  */
 
 var runLock sync.Mutex // 手动任务和定时任务共用，防止同一份日报并发生成、重复推送
 
-func dlRoot() string { return or(conf().DaylogRoot, os.Getenv("DAYLOG_ROOT")) }
+func dataPath(parts ...string) string { return filepath.Join(append([]string{dataDir}, parts...)...) }
 
-func dlPath(parts ...string) string { return filepath.Join(append([]string{dlRoot()}, parts...)...) }
-
-/* ---------------- 日志：写到 daylog 的 logs/app.log（和原来同一个文件） ---------------- */
+/* ---------------- 日志：写到 data/logs/app.log ---------------- */
 
 var dlLogMu sync.Mutex
 
 func dlLog(msg string) {
 	line := "[" + time.Now().In(loc).Format("2006-01-02 15:04:05") + "] " + msg
-	log.Print("[daylog] " + msg)
-	if dlRoot() == "" {
+	log.Print("[report] " + msg)
+	if dataDir == "" {
 		return
 	}
 	dlLogMu.Lock()
 	defer dlLogMu.Unlock()
-	p := dlPath("logs", "app.log")
+	p := dataPath("logs", "app.log")
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -55,7 +52,7 @@ type report struct {
 }
 
 func saveReport(day string, stats, analysis *OM, md string) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -75,7 +72,7 @@ func orEmptyOM(o *OM) *OM {
 }
 
 func getReport(day string) *report {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -110,7 +107,7 @@ type reportRow struct {
 
 func listReports(limit int) []reportRow {
 	out := []reportRow{}
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return out
 	}
@@ -131,7 +128,7 @@ func listReports(limit int) []reportRow {
 }
 
 func markTelegram(day string, ok bool) {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -148,7 +145,7 @@ func markTelegram(day string, ok bool) {
 
 func musicOfDay(day string) []any {
 	out := []any{}
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return out
 	}
@@ -191,7 +188,7 @@ var healthLabels = [][2]string{
 // healthBrief：当天每个指标的最新值翻成人话（给模型和日报用）
 func healthBrief(day string) *OM {
 	out := NewOM()
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return out
 	}

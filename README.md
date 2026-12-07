@@ -15,7 +15,7 @@
 
 | 目录 / 文件 | 说明 |
 |---|---|
-| `server/` | Go 服务端（API、静态资源、Daylog 隐私规则与入库、日报流水线、定时任务、内嵌 `adminui/`） |
+| `server/` | Go 服务端（API、静态资源、活动隐私规则与入库、日报流水线、定时任务、内嵌 `adminui/`） |
 | `web/` | 首页前端（原生 JS / CSS、字体、图标与像素风覆盖样式） |
 | `agent/` | 电脑端托盘采集程序 `hl-agent`（Go，Windows / Linux：活动、音乐、系统资源、每日 AW 导出、本地设置页） |
 | `android/` | 安卓端 App（Java，`xyz.hongtang.live`：前台应用、媒体、电量、心率、`hlpair://` 配对） |

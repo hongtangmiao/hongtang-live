@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-/* ---------------- 管理接口：/api/admin/daylog/* ---------------- */
+/* ---------------- 管理接口：/api/admin/reports, /api/admin/report* ---------------- */
 
-func handleAdminDaylog(w http.ResponseWriter, r *http.Request, sub string) {
+func handleAdminReport(w http.ResponseWriter, r *http.Request, sub string) {
 	switch sub {
 	case "reports":
 		writeJSON(w, 200, M{"ok": true, "reports": listReports(120)})
@@ -32,20 +32,14 @@ func handleAdminDaylog(w http.ResponseWriter, r *http.Request, sub string) {
 		}
 		send(w, 200, []byte(pyDumps(NewOM("ok", true, "day", rep.Day, "created_at", rep.CreatedAt, "telegram_sent", rep.TGSent,
 			"stats", rep.Stats, "analysis", rep.Analysis, "markdown", rep.Markdown), -1)), map[string]string{"Content-Type": "application/json; charset=utf-8"})
-	case "log":
-		writeJSON(w, 200, M{"ok": true, "log": tailFile(dlPath("logs", "app.log"), 16000)})
-	case "settings":
-		handleDaylogSettings(w, r)
-	case "run":
+	case "report/log":
+		writeJSON(w, 200, M{"ok": true, "log": tailFile(dataPath("logs", "app.log"), 16000)})
+	case "report/run":
 		var body struct {
 			What  string `json:"what"`
 			Force bool   `json:"force"`
 		}
 		if !adminPost(w, r, &body) {
-			return
-		}
-		if !conf().DaylogWriter && body.What != "test_tg" {
-			writeJSON(w, 409, M{"ok": false, "error": "这台服务器还没接管 daylog（daylog_writer 没开），日报由原 daylog 生成"})
 			return
 		}
 		var job func()
@@ -134,8 +128,8 @@ func readAWBody(w http.ResponseWriter, r *http.Request) ([]byte, *ingestErr) {
 }
 
 func ingestAW(b []byte, from string) (M, *ingestErr) {
-	if dlRoot() == "" {
-		return nil, &ingestErr{503, "没有配置 daylog 目录"}
+	if dataDir == "" {
+		return nil, &ingestErr{503, "没有配置数据目录"}
 	}
 	var m M
 	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &m) != nil || !reDay.MatchString(toStr(m["date"])) {
@@ -145,10 +139,10 @@ func ingestAW(b []byte, from string) (M, *ingestErr) {
 	if _, err := time.Parse("2006-01-02", day); err != nil {
 		return nil, &ingestErr{400, "bad date"}
 	}
-	if err := os.MkdirAll(dlPath("inbox"), 0o755); err != nil {
+	if err := os.MkdirAll(dataPath("inbox"), 0o755); err != nil {
 		return nil, &ingestErr{500, "inbox 建不了"}
 	}
-	if err := writeFileAtomic(dlPath("inbox", day+".json"), b, 0o644); err != nil {
+	if err := writeFileAtomic(dataPath("inbox", day+".json"), b, 0o644); err != nil {
 		return nil, &ingestErr{500, "写入失败"}
 	}
 	exists := getReport(day) != nil

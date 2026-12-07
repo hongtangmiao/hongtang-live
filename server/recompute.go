@@ -25,13 +25,13 @@ type recomputeResult struct {
 
 func recomputeOne(day string, apply bool) recomputeResult {
 	res := recomputeResult{Day: day}
-	db := daylogDB()
+	db := appDB()
 	var oldStats, oldAnalysis, oldMD string
 	if err := db.QueryRow("SELECT stats, analysis, markdown FROM reports WHERE day=?", day).Scan(&oldStats, &oldAnalysis, &oldMD); err != nil {
 		res.Status, res.Detail = "跳过", "库里没有这一天"
 		return res
 	}
-	rawPath := dlPath("raw", day+".json.gz")
+	rawPath := dataPath("raw", day+".json.gz")
 	if _, err := os.Stat(rawPath); err != nil {
 		res.Status, res.Detail = "跳过", "没有 raw/"+day+".json.gz"
 		return res
@@ -94,7 +94,7 @@ func recomputeOne(day string, apply bool) recomputeResult {
 		res.Status, res.Detail = "跳过", "这期间日报被改过了，没覆盖"
 		return res
 	}
-	if err := writeFileAtomic(dlPath("reports", day+".md"), []byte(newMD), 0o644); err != nil {
+	if err := writeFileAtomic(dataPath("reports", day+".md"), []byte(newMD), 0o644); err != nil {
 		res.Status = "已改库"
 		res.Detail += "（reports/" + day + ".md 没写成：" + err.Error() + "）"
 		return res
@@ -110,16 +110,13 @@ func runRecompute(args []string) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if dlRoot() == "" {
-		fmt.Println("没有 daylog 目录：设置 DAYLOG_ROOT 或配置里的 daylog_root")
+	if dataDir == "" {
+		fmt.Println("没有数据目录：请设置 DATA_DIR")
 		return 2
 	}
-	c := cloneConfig(conf())
-	c.DaylogWriter = *apply // 只在这个进程里生效，不存盘
-	setConfig(c)
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
-		fmt.Println("daylog 数据库打不开：", conf().DaylogDB)
+		fmt.Println("数据库打不开：", appDBPath())
 		return 2
 	}
 	var days []string

@@ -57,14 +57,10 @@ func TestRepairJSON(t *testing.T) {
 
 func setupRoot(t *testing.T) string {
 	setupDL(t, false)
-	root := t.TempDir()
 	for _, d := range []string{"inbox", "raw", "reports", "logs"} {
-		_ = os.MkdirAll(filepath.Join(root, d), 0o755)
+		_ = os.MkdirAll(filepath.Join(dataDir, d), 0o755)
 	}
-	c := cloneConfig(conf())
-	c.DaylogRoot = root
-	setConfig(c)
-	return root
+	return dataDir
 }
 
 func sampleExport(day string, hours int) M {
@@ -188,7 +184,7 @@ func fakeDeepSeek(t *testing.T, replies []string) (*httptest.Server, *int32, *[]
 
 func useLLM(t *testing.T, base string) {
 	c := cloneConfig(conf())
-	c.Daylog = deepMerge(c.Daylog, M{"analysis": M{"api_base": base, "api_key": "sk-test"}})
+	c.Analysis = deepMerge(c.Analysis, M{"api_base": base, "api_key": "sk-test"})
 	setConfig(c)
 	llmSleep = func(time.Duration) {}
 	t.Cleanup(func() { llmSleep = time.Sleep })
@@ -271,6 +267,9 @@ func TestPipelineEndToEnd(t *testing.T) {
 
 func TestTelegramMessage(t *testing.T) {
 	setupDL(t, false)
+	c := cloneConfig(conf())
+	c.Site.Title = "今天在干嘛"
+	setConfig(c)
 	day := NewOM("date", "2026-10-28", "totals", NewOM("active_sec", 10800.0, "longest_focus_sec", 3599.9, "switches", int64(7)),
 		"categories", []any{NewOM("name", "写代码", "sec", 4000.0)}, "listened", []any{NewOM("title", "A"), NewOM("title", "B"), NewOM("title", "C"), NewOM("title", "D")})
 	msg := tgDailyMessage(dlCfg(), day, NewOM("headline", " <好> ", "question", "Q&A"))
@@ -310,42 +309,37 @@ func TestWeekNum(t *testing.T) {
 	}
 }
 
-func TestDaylogSettingsPatch(t *testing.T) {
+func TestActivitySettingsPatch(t *testing.T) {
 	setupDL(t, false)
-	d := deepCopyM(dlCfg()).(map[string]any)
-	var p dlPatch
-	if err := json.Unmarshal([]byte(`{"daylog": {"has_categories": true, "categories": [{"name": "坏", "patterns": ["(?i)abc("]}]}}`), &p); err != nil {
+	c := cloneConfig(conf())
+	var p configPatch
+	if err := json.Unmarshal([]byte(`{"config": {"has_categories": true, "categories": [{"name": "坏", "patterns": ["(?i)abc("]}]}}`), &p); err != nil {
 		t.Fatal(err)
 	}
-	if err := applyDlPatch(d, &p); err == nil || !strings.Contains(err.Error(), "规则写错了") {
+	if err := applyPatch(c, &p); err == nil || !strings.Contains(err.Error(), "规则写错了") {
 		t.Errorf("坏正则要拦下: %v", err)
 	}
-	p = dlPatch{}
-	_ = json.Unmarshal([]byte(`{"daylog": {"analysis": {"enabled": true, "api_base": "https://api.deepseek.com", "model": "m", "max_output_tokens": 8000,
+	p = configPatch{}
+	_ = json.Unmarshal([]byte(`{"config": {"analysis": {"enabled": true, "api_base": "https://api.deepseek.com", "model": "m", "max_output_tokens": 8000,
 	  "temperature": 0.5, "daily_time": "25:00", "weekly_time": "Mon 00:40"}}}`), &p)
-	if err := applyDlPatch(d, &p); err == nil {
+	if err := applyPatch(c, &p); err == nil {
 		t.Error("25:00 要拦下")
 	}
-	p = dlPatch{}
-	_ = json.Unmarshal([]byte(`{"daylog": {"privacy": {"secret_apps": [" a ", "a", ""], "hide_title_apps": [], "browser_apps": ["chrome"]},
+	p = configPatch{}
+	_ = json.Unmarshal([]byte(`{"config": {"privacy": {"secret_apps": [" a ", "a", ""], "hide_title_apps": [], "browser_apps": ["chrome"]},
 	  "has_categories": true, "categories": [{"name": "沟通", "patterns": ["(?<![a-z])mail(?![a-z])"]}]},
 	  "secrets": {"analysis.api_key": "sk-1"}}`), &p)
-	if err := applyDlPatch(d, &p); err != nil {
+	if err := applyPatch(c, &p); err != nil {
 		t.Fatal(err)
 	}
-	eq(t, "去重去空", len(asA(asM(d["privacy"])["secret_apps"])), 1)
-	eq(t, "密钥写入", dStr(d, "analysis", "api_key"), "sk-1")
-	n := normalizeDaylog(d)
-	if !strings.Contains(strings.Join(dList(n, "privacy", "browser_apps"), ","), "msedge") {
+	eq(t, "去重去空", len(asA(c.Privacy["secret_apps"])), 1)
+	eq(t, "密钥写入", dStr(c.Analysis, "api_key"), "sk-1")
+	if !strings.Contains(strings.Join(dList(configActivityMap(c), "privacy", "browser_apps"), ","), "msedge") {
 		t.Error("浏览器名单要补回默认值")
 	}
-	view := func() M {
-		c := cloneConfig(conf())
-		c.Daylog = n
-		setConfig(c)
-		return dlSettingsView()
-	}()
-	if dStr(asM(view["daylog"]), "analysis", "api_key") != "" || asM(view["secrets_set"])["analysis.api_key"] != true {
+	setConfig(c)
+	view := redactedConfig()
+	if dStr(asM(view["analysis"]), "api_key") != "" || asM(view["secrets_set"])["analysis.api_key"] != true {
 		t.Error("读设置时密钥不能回显")
 	}
 }
@@ -398,7 +392,7 @@ func TestRecomputeReports(t *testing.T) {
 
 func TestDeepSeekModelMigrationAndPendingInbox(t *testing.T) {
 	root := setupRoot(t)
-	n := normalizeDaylog(M{"analysis": M{"api_base": "https://api.deepseek.com", "model": "deepseek-flash"}})
+	n := normalizeActivityMap(M{"analysis": M{"api_base": "https://api.deepseek.com", "model": "deepseek-flash"}})
 	eq(t, "无效默认模型迁移为 deepseek-chat", dStr(n, "analysis", "model"), "deepseek-chat")
 	eq(t, "空 inbox 无待处理", hasPendingInbox(), false)
 	today := todayKey()
@@ -406,4 +400,50 @@ func TestDeepSeekModelMigrationAndPendingInbox(t *testing.T) {
 	eq(t, "当天不算待处理", hasPendingInbox(), false)
 	_ = os.WriteFile(filepath.Join(root, "inbox", "2026-10-01.json"), []byte(`{"date":"2026-10-01"}`), 0o644)
 	eq(t, "过去日期算待处理", hasPendingInbox(), true)
+}
+
+func TestUnifiedRoutesAndConfig(t *testing.T) {
+	setupRoot(t)
+	h, err := hashPassword("test-admin-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cloneConfig(conf())
+	c.Admin.PasswordHash = h
+	c.Admin.Secret = "unit-test-secret-0123456789"
+	c.Profile.Name = "红糖"
+	cfgPath = filepath.Join(dataDir, "config.json")
+	if err := commitConfig(c); err != nil {
+		t.Fatal(err)
+	}
+
+	// 公开接口：/api/feed 与 /api/health 可用，旧 /api/daylog/feed 已清理为 404
+	code, out := call(t, "GET", "/api/feed", "", nil, nil)
+	eq(t, "/api/feed 200", code, 200)
+	eq(t, "/api/feed ok", out["ok"], true)
+	code, out = call(t, "GET", "/api/health", "", nil, nil)
+	eq(t, "/api/health 200", code, 200)
+	eq(t, "/api/health dbReady", out["dbReady"], true)
+	if _, hasOld := out["daylogDb"]; hasOld {
+		t.Error("/api/health 不应再返回 daylogDb")
+	}
+	code, _ = call(t, "GET", "/api/daylog/feed", "", nil, nil)
+	eq(t, "旧 /api/daylog/feed 404", code, 404)
+
+	// 管理员接口：统一 /api/admin/config + /api/admin/reports + /api/admin/report/log
+	exp := time.Now().Add(time.Hour).Unix()
+	cookie := adminCookie + "=" + fmt.Sprintf("%d.%d.%s", exp, c.Admin.Epoch, adminSig(exp, c.Admin.Epoch))
+	hdr := map[string]string{"Cookie": cookie, "X-HL-Admin": "1"}
+	code, out = call(t, "GET", "/api/admin/config", "", nil, hdr)
+	eq(t, "GET /api/admin/config 200", code, 200)
+	eq(t, "status.db_ready", asM(out["status"])["db_ready"], true)
+	if asM(asM(out["status"])["report"]) == nil {
+		t.Error("status.report 应存在")
+	}
+	code, _ = call(t, "GET", "/api/admin/reports", "", nil, hdr)
+	eq(t, "GET /api/admin/reports 200", code, 200)
+	code, _ = call(t, "GET", "/api/admin/report/log", "", nil, hdr)
+	eq(t, "GET /api/admin/report/log 200", code, 200)
+	code, _ = call(t, "GET", "/api/admin/daylog/settings", "", nil, hdr)
+	eq(t, "旧 /api/admin/daylog/settings 404", code, 404)
 }

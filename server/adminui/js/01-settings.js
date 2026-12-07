@@ -1,5 +1,5 @@
 'use strict';
-/* 主设置表单 renderSettings（由 admin.js 按原顺序拆出，admin.html 按 00→03 顺序加载） */
+/* 主设置表单 renderSettings（admin.html 按 00→03 顺序加载） */
 function renderSettings(cfg, st) {
   $('#head').textContent = '设置';
   $('#logout').hidden = false;
@@ -7,6 +7,7 @@ function renderSettings(cfg, st) {
   const set = cfg.secrets_set || {};
   const v = {};                       // id -> input
   const f = (label, id, value, opts = {}) => { const [w, i] = field(label, { id, value, ...opts }); v[id] = i; return w; };
+  const chk = (label, id, on) => { const i = h('input', { type: 'checkbox', checked: !!on }); v[id] = i; return h('label', { class: 'chk' }, i, label); };
 
   /* 站点与资料 */
   const avatarImg = h('img', { src: '/img/avatar.png?t=' + Date.now(), alt: '' });
@@ -22,14 +23,15 @@ function renderSettings(cfg, st) {
   const links = h('div', { class: 'list' }, (cfg.profile.links || []).map(linkRow));
   const site = h('section', { class: 'win' },
     h('h2', { text: '站点与个人资料' }),
-    h('p', { class: 'hint', text: '首页、账户页、浏览器标题里显示的内容。' }),
+    h('p', { class: 'hint', text: '首页、账户页、「此刻」页、日报标题与浏览器标题里显示的内容。' }),
     h('div', { class: 'grid' },
       f('站点名字', 'site_title', cfg.site.title),
       f('域名（显示在名字旁边）', 'site_domain', cfg.site.domain, { placeholder: 'example.com' }),
       f('站点描述（搜索引擎看到的）', 'site_desc', cfg.site.description, { full: true }),
-      f('你的名字', 'p_name', cfg.profile.name),
+      f('你的名字', 'p_name', cfg.profile.name, { hint: '首页和「此刻」页（「XX 不在电脑前」）里显示的称呼' }),
       f('ID（不带 @）', 'p_handle', cfg.profile.handle),
-      f('邮箱（账户页显示，留空就不显示）', 'p_email', cfg.profile.email, { type: 'email', full: true }),
+      f('邮箱（账户页显示，留空就不显示）', 'p_email', cfg.profile.email, { type: 'email' }),
+      f('时区', 'tz', cfg.timezone, { placeholder: 'Asia/Shanghai' }),
       h('div', { class: 'full' }, h('label', { text: '头像' }),
         h('div', { class: 'avatar' }, avatarImg, h('div', { class: 'row' },
           h('button', { class: 'small', text: '上传新头像', onclick: () => avatarFile.click() }),
@@ -41,6 +43,7 @@ function renderSettings(cfg, st) {
       h('div', { class: 'full' }, h('label', { text: '账户页的链接（B 站、GitHub 之类）' }), links,
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'small', text: '＋ 加一个链接', onclick: () => links.append(linkRow()) }))),
     ));
+
   /* 网易云 */
   const ne = st.netease || {};
   const neStatus = h('div', { class: 'status' },
@@ -50,7 +53,7 @@ function renderSettings(cfg, st) {
     ne.note ? [h('br'), h('span', { class: 'bad', text: ne.note })] : null);
   const netease = h('section', { class: 'win' },
     h('h2', { text: '网易云音乐' }),
-    h('p', { class: 'hint', text: '访客打开音乐页只读服务器上的快照，不会去请求网易云。' }),
+    h('p', { class: 'hint', text: '访客打开音乐页只读服务器上的快照，不会去请求网易云；同时用于为「正在听」补全封面与链接。' }),
     neStatus,
     h('div', { class: 'grid' },
       f('API 地址（NeteaseCloudMusicApi）', 'ne_api', cfg.netease.api, { placeholder: 'https://…' }),
@@ -64,7 +67,8 @@ function renderSettings(cfg, st) {
               try { await api('ne/unbind', {}); toast('已解绑'); boot(); } catch (e) { toast(e.message, true); }
             } })
           : null,
-        h('a', { href: '/#account', text: ne.bound ? '去换绑（首页 → 账户）' : '去扫码绑定（首页 → 账户）' })))));
+        h('a', { href: '/#account', text: ne.bound ? '去换绑（首页 → 账户）' : '去扫码绑定（首页 → 账户）' }))),
+      h('div', { class: 'full' }, chk('记录设备上报的「正在听」曲目（使用上面的 API 查封面与链接）', 'mu_on', cfg.music && cfg.music.enabled))));
 
   /* 番剧 */
   const an = (st.anime && st.anime.sources) || {};
@@ -98,9 +102,9 @@ function renderSettings(cfg, st) {
     h('div', { class: 'grid' },
       f('Uptime Kuma 地址', 'up_url', upCfg.url || '', { placeholder: 'http://uptime-kuma:3001' }),
       f('状态页 Slug', 'up_slug', upCfg.slug || '', { placeholder: 'web', hint: '/status/ 后面那一段，留空默认 web' }),
-      f('公开状态页链接（可选）', 'up_pub', upCfg.public_url || '', { placeholder: 'https://state.7120721.xyz/status/web', full: true, hint: '填了以后前端会显示「打开原状态页」按钮' })));
+      f('公开状态页链接（可选）', 'up_pub', upCfg.public_url || '', { placeholder: 'https://state.example.com/status/web', full: true, hint: '填了以后前端会显示「打开原状态页」按钮' })));
 
-  /* 系统资源 / daylog */
+  /* 系统资源 */
   const disks = h('div', { class: 'list' }, (cfg.stats.disks || []).map(diskRow));
   const pcLine = st.pc && st.pc.last
     ? h('span', { class: st.pc.online ? 'ok' : 'bad', text: (st.pc.online ? '在线' : '离线') + ' · 最后上报 ' + fmtTime(st.pc.last) })
@@ -116,12 +120,9 @@ function renderSettings(cfg, st) {
       f('/proc 挂载点（只读）', 'host_proc', cfg.stats.host_proc, { readonly: true }),
       h('div', { class: 'full' }, h('label', { text: '要显示的磁盘' }), disks,
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'small', text: '＋ 加一个磁盘', onclick: () => disks.append(diskRow()) })))));
-  const daylog = h('section', { class: 'win' },
-    h('h2', { text: 'daylog' }),
-    h('div', { class: 'status' }, '数据库：', st.daylog_ready ? h('span', { class: 'ok', text: '已连接' }) : h('span', { class: 'bad', text: '打不开' })),
-    h('div', { class: 'grid' },
-      f('daylog 数据库路径（容器里）', 'daylog_db', cfg.daylog_db, { placeholder: '/daylog/data/app.db' }),
-      f('时区', 'tz', cfg.timezone, { placeholder: 'Asia/Shanghai' })));
+
+  /* 日报、此刻与隐私、健康同步 */
+  const act = buildActivitySections(cfg, st, v, f, chk);
 
   /* 安全 */
   const [fOld, pOld] = field('原密码', { type: 'password', autocomplete: 'current-password' });
@@ -137,10 +138,12 @@ function renderSettings(cfg, st) {
       catch (e) { toast(e.message, true); }
     } })));
 
-  /* 保存条 */
+  /* 统一保存条 */
   const msg = h('span', { class: 'msg', text: '改动不会自动保存。' });
   const save = h('button', { class: 'primary', text: '保存' });
   save.addEventListener('click', async () => {
+    const actBody = act.collect();
+    if (!actBody) return;
     const body = {
       config: {
         site: { title: v.site_title.value, domain: v.site_domain.value, description: v.site_desc.value },
@@ -150,12 +153,13 @@ function renderSettings(cfg, st) {
         },
         timezone: v.tz.value,
         netease: { api: v.ne_api.value, refresh_hours: Number(v.ne_hours.value) || 0 },
+        music: { enabled: v.mu_on.checked },
         bangumi: { user: v.bgm_user.value },
         jellyfin: { url: v.jf_url.value, user: v.jf_user.value },
         uptime: { url: v.up_url.value, slug: v.up_slug.value, public_url: v.up_pub.value },
-        daylog_db: v.daylog_db.value,
         stats: { pc_name: v.pc_name.value, server_id: v.server_id.value, server_name: v.server_name.value,
           disks: [...disks.children].map(r => r._get()) },
+        ...actBody,
       },
       secrets: {}, clear: [],
     };
@@ -173,12 +177,11 @@ function renderSettings(cfg, st) {
     finally { save.disabled = false; }
   });
   const bar = h('div', { class: 'savebar' }, h('div', { class: 'in' }, msg, save));
-  const forms = h('div', {}, site, netease, anime, uptime, stats, daylog);
-  forms.addEventListener('input', () => { msg.textContent = '有改动还没保存'; msg.className = 'msg gold'; });
-  const dlBox = h('div', {}, h('p', { class: 'muted', text: 'daylog 设置加载中…' }));
+  const forms = h('div', {}, site, netease, anime, uptime, stats, ...act.sections);
+  const markDirty = () => { msg.textContent = '有改动还没保存'; msg.className = 'msg gold'; };
+  forms.addEventListener('input', markDirty);
+  forms.addEventListener('change', markDirty);
   const devBox = h('div', {}, h('p', { class: 'muted', text: '设备加载中…' }));
-  app.replaceChildren(devBox, forms, dlBox, security, bar);
+  app.replaceChildren(devBox, forms, security, bar);
   loadDevices(devBox);
-  loadDaylogSettings(dlBox);
 }
-

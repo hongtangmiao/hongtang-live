@@ -1,6 +1,6 @@
 'use strict';
 // 「いま / 此刻」页
-/* ---------------- いま / 此刻（原 daylog 首页：此刻在干嘛 + 今天用过的应用；管理员可翻历史、看 AI 日报） ---------------- */
+/* ---------------- いま / 此刻（此刻在干嘛 + 今天用过的应用；管理员可翻历史、看 AI 日报） ---------------- */
 const nwState = { data: null, day: '', loading: false, error: '', timer: null, left: 0, reports: null, rep: {}, repErr: {} };
 const NW_HR_EMPTY = '无数据，疑似是似了喵~';   // 状态文案：日语模式下也保持中文
 
@@ -276,7 +276,7 @@ async function loadNow() {
 
 async function loadNowReports() {
   try {
-    const r = await fetch('api/admin/daylog/reports', { credentials: 'same-origin', cache: 'no-store' });
+    const r = await fetch('api/admin/reports', { credentials: 'same-origin', cache: 'no-store' });
     const d = await r.json();
     nwState.reports = (d && d.ok && d.reports) || [];
   } catch (e) { nwState.reports = []; }
@@ -285,7 +285,7 @@ async function loadNowReports() {
 
 async function loadNowReport(day) {
   try {
-    const r = await fetch('api/admin/daylog/report?d=' + encodeURIComponent(day), { credentials: 'same-origin', cache: 'no-store' });
+    const r = await fetch('api/admin/report?d=' + encodeURIComponent(day), { credentials: 'same-origin', cache: 'no-store' });
     const d = await r.json();
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || 'HTTP ' + r.status);
     nwState.rep[day] = d;

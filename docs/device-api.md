@@ -18,7 +18,7 @@ POST /api/v1/pair
 ```
 
 - `kind`：`windows` / `linux` / `android` / `other`。管理员生成配对码时指定过名字、类型的，以管理员的为准。
-- `host`：daylog 时间线里区分设备用，只保留 `A-Z a-z 0-9 . _ -`；和别的设备撞了会自动加后缀。
+- `host`：时间线里区分设备用，只保留 `A-Z a-z 0-9 . _ -`；和别的设备撞了会自动加后缀。
 - **`token` 只返回这一次**，设备自己存好（Windows 用 DPAPI，安卓用 EncryptedSharedPreferences）。服务器只存它的 SHA-256。
 
 之后所有请求都带 `Authorization: Bearer hld_…`。返回 401 = 口令失效（被停用 / 删除），提示用户重新配对；429 = 错太多次，等 10 分钟。
@@ -30,7 +30,7 @@ GET /api/v1/device
 200 {"ok": true, "device": {…}, "server": {"name", "report_sec": 30, "aw_daily": true, "writer": true, "timezone": "+08:00"}}
 ```
 
-`report_sec` 是服务器希望的上报间隔。`writer: false` 表示服务器还没接管 daylog，活动会返回 503，但不用当成错误。
+`report_sec` 是服务器希望的上报间隔。
 
 ## 3. 上报（一次报多样）
 
@@ -73,7 +73,3 @@ POST /api/v1/aw           Content-Encoding: gzip（建议）
 ```
 POST /api/v1/unpair   →  200 {"ok": true}
 ```
-
-## 旧接口
-
-`/api/ingest/live`、`/api/ingest/health`、`/api/ingest/aw`（`X-Daylog-Token`）和 `/api/sys/report`（`x-pc-key`）照常可用。设置页「设备 → 旧口令」可以关掉，关掉后返回 410。

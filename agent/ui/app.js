@@ -50,8 +50,7 @@ function pairWin(S) {
 
 function statusWin(S) {
   const r = S.results || {};
-  // 503 = 服务器还没接管 daylog（只读），不是这边的错：黄色
-  const parts = Object.entries(r).map(([k, v]) => h('span', { class: v.ok ? 'ok' : v.status === 503 ? 'gold' : 'bad', text: `${PART[k] || k}${v.ok ? '✓' : v.status === 503 ? '（服务器只读）' : '✗ ' + (v.error || '')}　` }));
+  const parts = Object.entries(r).map(([k, v]) => h('span', { class: v.ok ? 'ok' : 'bad', text: `${PART[k] || k}${v.ok ? '✓' : '✗ ' + (v.error || '')}　` }));
   const paused = S.paused_until && !S.paused_until.startsWith('0001') && new Date(S.paused_until) > new Date();
   return h('section', { class: 'win' },
     h('h2', { text: '状态' }),
@@ -61,12 +60,11 @@ function statusWin(S) {
       h('span', { text: '连接' }), S.online ? h('span', { class: 'ok', text: '正常' }) : h('span', { class: 'bad', text: '连不上：' + (S.last_err || '') }),
       h('span', { text: '上次上报' }), h('span', { text: ago(S.last_report) }),
       h('span', { text: '这一轮' }), h('span', {}, parts.length ? parts : '—'),
-      h('span', { text: '网站上显示' }), h('span', { class: /没写进去.*daylog 写入/.test(S.activity || '') ? 'gold' : '', text: S.activity || '—' }),
+      h('span', { text: '网站上显示' }), h('span', { text: S.activity || '—' }),
       h('span', { text: '正在听' }), h('span', { text: S.music || '—' }),
       h('span', { text: '系统资源' }), S.stats_err ? h('span', { class: 'bad', text: S.stats_err }) : h('span', { text: S.stats_at && !S.stats_at.startsWith('0001') ? ago(S.stats_at) : '—' }),
-      h('span', { text: 'ActivityWatch' }), h('span', { class: /503/.test(S.aw_msg || '') ? 'gold' : '', text: S.aw_msg ? `${S.aw_msg}${/503/.test(S.aw_msg) ? '（服务器还没接管，之后会自动补传）' : ''}（${ago(S.aw_at)}）` : '—' }),
+      h('span', { text: 'ActivityWatch' }), h('span', { text: S.aw_msg ? `${S.aw_msg}（${ago(S.aw_at)}）` : '—' }),
       h('span', { text: '允许上报' }), h('span', { text: (S.device.scopes || []).map(x => PART[x] || x).join('、') || '（无）' })),
-    !S.writer && S.paired ? h('p', { class: 'gold', text: '服务器还没接管 daylog：「在用什么」暂时写不进去（返回 503），系统资源照常。' }) : null,
     h('div', {},
       paused ? h('span', { class: 'gold', text: `已暂停到 ${t2(S.paused_until)}　` }) : null,
       paused ? h('button', { text: '继续上报', onclick: () => pause(0) })

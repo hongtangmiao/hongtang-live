@@ -30,7 +30,7 @@ const (
 	loginMaxIPs   = 4096
 )
 
-// hashPassword 与 daylog 的格式一致（pbkdf2_sha256$轮数$盐$十六进制哈希），以后合并时可以直接沿用 daylog 的密码
+// hashPassword：pbkdf2_sha256$轮数$盐$十六进制哈希
 func hashPassword(pw string) (string, error) {
 	salt := randHex(16)
 	k, err := pbkdf2.Key(sha256.New, pw, []byte(salt), pbkdf2Rounds, 32)
@@ -315,8 +315,8 @@ func handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 			handleAdminDevices(w, r, strings.TrimPrefix(strings.TrimPrefix(p, "devices"), "/"))
 			return
 		}
-		if strings.HasPrefix(p, "daylog/") {
-			handleAdminDaylog(w, r, strings.TrimPrefix(p, "daylog/"))
+		if p == "reports" || p == "report" || strings.HasPrefix(p, "report/") {
+			handleAdminReport(w, r, p)
 			return
 		}
 		writeJSON(w, 404, M{"ok": false, "error": "not found"})

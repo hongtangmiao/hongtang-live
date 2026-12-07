@@ -31,7 +31,7 @@ I18N.zh = {
     dl_total_dur: '今日累计',
     dl_empty: '今天还没有活动记录',
 
-    mu_sub: '正在听与今日记录 (daylog)、常听排行、歌单、喜欢的歌。',
+    mu_sub: '正在听与今日记录、常听排行、歌单、喜欢的歌。',
     pill_playing: '播放中', pill_paused: '已暂停',
     mx_playing: '正在听', mx_last: '最后听的曲目', mx_src_ne: '在网易云查看',
     mx_top_artists: '常听的歌手',
@@ -40,7 +40,7 @@ I18N.zh = {
     mx_mine: '我的歌单', mx_list: '列表', mx_library: '曲库',
     mx_first_fav: '第一首', mx_likes_total: '曲目合计', mx_artists: '歌手',
     mx_tracks: '曲目列表',
-    mx_src_daylog: '在 daylog 查看', mx_today: '今天听的', mx_today_songs: '首（今天）', mx_today_plays: '次（今天）',
+    mx_src_local: '在「此刻」查看', mx_today: '今天听的', mx_today_songs: '首（今天）', mx_today_plays: '次（今天）',
     mx_rank: '常听的歌', mx_rank_songs: '曲目数', mx_rank_plays: '播放次数',
     mx_days: '天', mx_all_time: '所有时间', mx_play_short: '次', mx_owner_view: '共享中',
     mx_just_now: '刚刚', mx_min_ago: ' 分钟前', mx_hour_ago: ' 小时前', mx_day_ago: ' 天前',

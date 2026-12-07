@@ -83,7 +83,7 @@ func icuSync() int {
 /* ---------------- 清理 ---------------- */
 
 func pruneLive(keepDays int) {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -94,7 +94,7 @@ func pruneLive(keepDays int) {
 }
 
 func pruneHealthLive(keepDays int) {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -105,7 +105,7 @@ func pruneHealthLive(keepDays int) {
 }
 
 func pruneViewers(keepHours int) {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -128,10 +128,10 @@ func pyWeekNum(t time.Time) int {
 
 // hasPendingInbox：inbox 里有没有已经结束的日期（昨天及以前）等着生成日报
 func hasPendingInbox() bool {
-	if dlRoot() == "" {
+	if dataDir == "" {
 		return false
 	}
-	files, _ := filepath.Glob(dlPath("inbox", "*.json"))
+	files, _ := filepath.Glob(dataPath("inbox", "*.json"))
 	today := todayKey()
 	for _, f := range files {
 		day := strings.TrimSuffix(filepath.Base(f), ".json")
@@ -153,9 +153,6 @@ func startScheduler() {
 						dlLog(fmt.Sprintf("调度线程出错：%v", r))
 					}
 				}()
-				if !conf().DaylogWriter {
-					return // 原 daylog 容器还在负责的时候，这边什么都不做
-				}
 				reloadStatusTextsIfChanged()
 				cfg := dlCfg()
 				now := time.Now().In(loc)

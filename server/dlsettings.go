@@ -3,20 +3,17 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 )
 
 /*
- * 设置页里的 daylog 部分：GET/POST /api/admin/daylog/settings
- * 密钥（DeepSeek key / Telegram token / ICU key / 上报口令）只回「有没有」，留空不改。
+ * 活动、隐私规则、日报与健康同步的配置读取、脱敏与校验（由 /api/admin/config 统一读写）。
+ * 密钥（DeepSeek key / Telegram token / ICU key）只回「有没有」，留空不改。
  */
 
 var dlSecretPaths = map[string][]string{
@@ -56,94 +53,84 @@ func setPath(m M, path []string, v any) {
 	cur[path[len(path)-1]] = v
 }
 
-func dlSettingsView() M {
-	d := deepCopyM(dlCfg()).(map[string]any)
+func redactedActivityConfig(c *Config) (M, M) {
+	d := deepCopyM(normalizeActivityMap(configActivityMap(c))).(map[string]any)
 	set := M{}
 	for name, p := range dlSecretPaths {
 		set[name] = dStr(d, p...) != ""
 		setPath(d, p, "")
 	}
-	setPath(d, []string{"live", "token"}, "")
-	setPath(d, []string{"health", "token"}, "")
-	inbox, _ := filepath.Glob(dlPath("inbox", "*.json"))
-	failed, _ := filepath.Glob(dlPath("inbox", "*.json.failed"))
+	if lv := asM(d["live"]); lv != nil {
+		delete(lv, "token")
+	}
+	if hl := asM(d["health"]); hl != nil {
+		delete(hl, "token")
+	}
+	return d, set
+}
+
+func reportStatus() M {
+	inbox, _ := filepath.Glob(dataPath("inbox", "*.json"))
+	failed, _ := filepath.Glob(dataPath("inbox", "*.json.failed"))
 	last := ""
 	if r := listReports(1); len(r) > 0 {
 		last = r[0].Day
-	}
-	root := dlRoot()
-	rootOK := false
-	if root != "" {
-		if st, err := os.Stat(root); err == nil && st.IsDir() {
-			rootOK = true
-		}
 	}
 	busy := !runLock.TryLock()
 	if !busy {
 		runLock.Unlock()
 	}
-	return M{"daylog": d, "secrets_set": set, "status": M{
-		"writer": conf().DaylogWriter, "root": root, "root_ok": rootOK, "db_ready": daylogDB() != nil,
-		"inbox": len(inbox), "failed": len(failed), "last_report": last, "busy": busy, "status_texts_error": statusTextsErr(),
-	}}
+	return M{
+		"inbox": len(inbox), "failed": len(failed), "last_report": last,
+		"busy": busy, "status_texts_error": statusTextsErr(),
+	}
 }
 
-type dlPatch struct {
-	Daylog struct {
-		Site *struct {
-			Title    string `json:"title"`
-			Subtitle string `json:"subtitle"`
-			Owner    string `json:"owner"`
-		} `json:"site"`
-		Analysis *struct {
-			Enabled         bool    `json:"enabled"`
-			APIBase         string  `json:"api_base"`
-			Model           string  `json:"model"`
-			MaxOutputTokens int     `json:"max_output_tokens"`
-			Temperature     float64 `json:"temperature"`
-			DailyTime       string  `json:"daily_time"`
-			WeeklyTime      string  `json:"weekly_time"`
-		} `json:"analysis"`
-		Telegram *struct {
-			Enabled    bool   `json:"enabled"`
-			ChatID     string `json:"chat_id"`
-			SendDaily  bool   `json:"send_daily"`
-			SendWeekly bool   `json:"send_weekly"`
-		} `json:"telegram"`
-		Live *struct {
-			PublicShowTitle bool `json:"public_show_title"`
-			StaleSec        int  `json:"stale_sec"`
-			PollSec         int  `json:"poll_sec"`
-			SegmentGapSec   int  `json:"segment_gap_sec"`
-		} `json:"live"`
-		Privacy *struct {
-			SecretApps    []string `json:"secret_apps"`
-			HideTitleApps []string `json:"hide_title_apps"`
-			BrowserApps   []string `json:"browser_apps"`
-		} `json:"privacy"`
-		Health *struct {
-			Public bool `json:"public"`
-			ICU    struct {
-				Enabled   bool   `json:"enabled"`
-				AthleteID string `json:"athlete_id"`
-				PollMin   int    `json:"poll_min"`
-				Days      int    `json:"days"`
-			} `json:"icu"`
-		} `json:"health"`
-		Music *struct {
-			Enabled bool   `json:"enabled"`
-			APIBase string `json:"api_base"`
-		} `json:"music"`
-		AppNames   map[string]string `json:"app_names"`
-		Categories []struct {
-			Name     string   `json:"name"`
-			Patterns []string `json:"patterns"`
-		} `json:"categories"`
-		HasCategories bool `json:"has_categories"`
-	} `json:"daylog"`
-	Writer  *bool             `json:"writer"`
-	Secrets map[string]string `json:"secrets"`
-	Clear   []string          `json:"clear"`
+type activityPatch struct {
+	Analysis *struct {
+		Enabled         bool    `json:"enabled"`
+		APIBase         string  `json:"api_base"`
+		Model           string  `json:"model"`
+		MaxOutputTokens int     `json:"max_output_tokens"`
+		Temperature     float64 `json:"temperature"`
+		DailyTime       string  `json:"daily_time"`
+		WeeklyTime      string  `json:"weekly_time"`
+	} `json:"analysis"`
+	Telegram *struct {
+		Enabled    bool   `json:"enabled"`
+		ChatID     string `json:"chat_id"`
+		SendDaily  bool   `json:"send_daily"`
+		SendWeekly bool   `json:"send_weekly"`
+	} `json:"telegram"`
+	Live *struct {
+		PublicShowTitle bool `json:"public_show_title"`
+		StaleSec        int  `json:"stale_sec"`
+		PollSec         int  `json:"poll_sec"`
+		SegmentGapSec   int  `json:"segment_gap_sec"`
+	} `json:"live"`
+	Privacy *struct {
+		SecretApps    []string `json:"secret_apps"`
+		HideTitleApps []string `json:"hide_title_apps"`
+		BrowserApps   []string `json:"browser_apps"`
+	} `json:"privacy"`
+	Health *struct {
+		Public bool `json:"public"`
+		ICU    struct {
+			Enabled   bool   `json:"enabled"`
+			AthleteID string `json:"athlete_id"`
+			PollMin   int    `json:"poll_min"`
+			Days      int    `json:"days"`
+		} `json:"icu"`
+	} `json:"health"`
+	Music *struct {
+		Enabled bool `json:"enabled"`
+	} `json:"music"`
+	AppNames   map[string]string `json:"app_names"`
+	Categories []struct {
+		Name     string   `json:"name"`
+		Patterns []string `json:"patterns"`
+	} `json:"categories"`
+	HasCategories bool `json:"has_categories"`
 }
 
 var (
@@ -180,20 +167,10 @@ func between(n, lo, hi int, name string) error {
 	return nil
 }
 
-func applyDlPatch(d M, p *dlPatch) error {
-	x := p.Daylog
+func applyActivityPatch(c *Config, p *configPatch) error {
+	d := deepCopyM(normalizeActivityMap(configActivityMap(c))).(map[string]any)
+	x := p.Config.activityPatch
 	var err error
-	if s := x.Site; s != nil {
-		t, err1 := limit(s.Title, 60, "daylog 标题")
-		sub, err2 := limit(s.Subtitle, 80, "副标题")
-		owner, err3 := limit(s.Owner, 20, "主人名字")
-		if e := errors.Join(err1, err2, err3); e != nil {
-			return e
-		}
-		setPath(d, []string{"site", "title"}, or(t, "今天在干嘛"))
-		setPath(d, []string{"site", "subtitle"}, sub)
-		setPath(d, []string{"site", "owner"}, or(owner, "我"))
-	}
 	if a := x.Analysis; a != nil {
 		base, e := httpURL(a.APIBase, "DeepSeek API 地址")
 		if e != nil {
@@ -266,12 +243,7 @@ func applyDlPatch(d M, p *dlPatch) error {
 		}
 	}
 	if m := x.Music; m != nil {
-		base, e := httpURL(m.APIBase, "音乐 API 地址")
-		if e != nil {
-			return e
-		}
 		setPath(d, []string{"music", "enabled"}, m.Enabled)
-		setPath(d, []string{"music", "api_base"}, base)
 	}
 	if x.AppNames != nil {
 		if len(x.AppNames) > 500 {
@@ -307,18 +279,18 @@ func applyDlPatch(d M, p *dlPatch) error {
 				return errors.New("分类「" + name + "」的规则最多 20 条")
 			}
 			pats := []any{}
-			for _, p := range c.Patterns {
-				p = strings.TrimSpace(p)
-				if p == "" {
+			for _, pat := range c.Patterns {
+				pat = strings.TrimSpace(pat)
+				if pat == "" {
 					continue
 				}
-				if len(p) > 1000 {
+				if len(pat) > 1000 {
 					return errors.New("分类「" + name + "」有一条规则太长")
 				}
-				if _, e := regexp2.Compile(p, regexp2.Multiline); e != nil {
-					return errors.New("分类「" + name + "」的规则写错了：" + runeCut(p, 40) + "（" + e.Error() + "）")
+				if _, e := regexp2.Compile(pat, regexp2.Multiline); e != nil {
+					return errors.New("分类「" + name + "」的规则写错了：" + runeCut(pat, 40) + "（" + e.Error() + "）")
 				}
-				pats = append(pats, p)
+				pats = append(pats, pat)
 			}
 			cats = append(cats, M{"name": name, "patterns": pats})
 		}
@@ -327,7 +299,7 @@ func applyDlPatch(d M, p *dlPatch) error {
 	for name, v := range p.Secrets {
 		path, ok := dlSecretPaths[name]
 		if !ok {
-			return errors.New("不认识的密钥：" + name)
+			continue
 		}
 		v = strings.TrimSpace(v)
 		if v == "" {
@@ -343,38 +315,6 @@ func applyDlPatch(d M, p *dlPatch) error {
 			setPath(d, path, "")
 		}
 	}
+	setActivityConfig(c, normalizeActivityMap(d))
 	return nil
 }
-
-func handleDaylogSettings(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "GET" {
-		writeJSON(w, 200, M{"ok": true, "settings": dlSettingsView()})
-		return
-	}
-	var p dlPatch
-	if !adminPost(w, r, &p) {
-		return
-	}
-	c := cloneConfig(conf())
-	oldWriter := c.DaylogWriter
-	if p.Writer != nil {
-		c.DaylogWriter = *p.Writer
-	}
-	d := deepCopyM(c.Daylog).(map[string]any)
-	if err := applyDlPatch(d, &p); err != nil {
-		writeJSON(w, 400, M{"ok": false, "error": err.Error()})
-		return
-	}
-	c.Daylog = normalizeDaylog(d)
-	if err := commitConfig(c); err != nil {
-		writeJSON(w, 500, M{"ok": false, "error": err.Error()})
-		return
-	}
-	if oldWriter != c.DaylogWriter {
-		resetDaylogDB()
-	}
-	dlLog("设置页修改了 daylog 配置")
-	writeJSON(w, 200, M{"ok": true, "settings": dlSettingsView()})
-}
-
-var _ = time.Now

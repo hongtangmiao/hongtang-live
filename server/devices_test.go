@@ -32,7 +32,7 @@ func resetDevicesForTest() {
 }
 
 func setupDevices(t *testing.T) string {
-	root := setupRoot(t) // daylog 可写、DaylogRoot = 临时目录、dataDir = 临时目录
+	root := setupRoot(t) // dataDir = 临时目录（含 app.db、inbox/raw/reports/logs）
 	resetDevicesForTest()
 	t.Cleanup(resetDevicesForTest)
 	return root
@@ -182,13 +182,13 @@ func TestDeviceReport(t *testing.T) {
 	eq(t, "music 一起写", asM(res["music"])["ok"], true)
 	eq(t, "stats", asM(res["stats"])["ok"], true)
 	var host, mus string
-	_ = daylogDB().QueryRow("SELECT host, music FROM devices WHERE host='studio'").Scan(&host, &mus)
-	eq(t, "daylog 用设备的 host", host, "studio")
+	_ = appDB().QueryRow("SELECT host, music FROM devices WHERE host='studio'").Scan(&host, &mus)
+	eq(t, "记录用设备的 host", host, "studio")
 	if !strings.Contains(mus, "歌A") {
 		t.Errorf("音乐: %s", mus)
 	}
 	var n int
-	_ = daylogDB().QueryRow("SELECT COUNT(*) FROM live WHERE host='studio'").Scan(&n)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM live WHERE host='studio'").Scan(&n)
 	eq(t, "live 一条", n, 1)
 
 	// 没有权限的部分单独报错，其他照常
@@ -212,7 +212,7 @@ func TestDeviceReport(t *testing.T) {
 	if _, has := res["activity"]; has {
 		t.Error("没报 activity 就不该有 activity 结果")
 	}
-	_ = daylogDB().QueryRow("SELECT COUNT(*) FROM live WHERE host='phone'").Scan(&n)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM live WHERE host='phone'").Scan(&n)
 	eq(t, "手机只报音乐不进 live", n, 0)
 	kind, bat := deviceByHost("phone")
 	if kind != "android" || bat == nil || bat.Level != 85 || !bat.Charging {
@@ -220,7 +220,7 @@ func TestDeviceReport(t *testing.T) {
 	}
 	// 来自未来的时间被纠正
 	var ts string
-	_ = daylogDB().QueryRow("SELECT last_seen FROM devices WHERE host='phone'").Scan(&ts)
+	_ = appDB().QueryRow("SELECT last_seen FROM devices WHERE host='phone'").Scan(&ts)
 	if strings.HasPrefix(ts, "2099") {
 		t.Errorf("未来时间没纠正: %s", ts)
 	}
@@ -240,15 +240,6 @@ func TestDeviceReport(t *testing.T) {
 	}
 	code, _ = call(t, "POST", "/api/v1/aw", ptok, []byte(`{"date": "2026-10-28"}`), nil)
 	eq(t, "手机默认不能传 aw", code, 403)
-
-	// 只读模式：daylog 写入关着时活动返回 503，但电量 / 系统资源照常
-	c := cloneConfig(conf())
-	c.DaylogWriter = false
-	setConfig(c)
-	_, out = call(t, "POST", "/api/v1/report", ptok, M{"activity": M{"app": "x"}, "battery": M{"level": 10}}, nil)
-	res = asM(out["results"])
-	eq(t, "只读时 activity 503", asM(res["activity"])["status"], 503.0)
-	eq(t, "只读时电量照常", asM(res["battery"])["ok"], true)
 }
 
 func TestDeviceAuth(t *testing.T) {
@@ -396,7 +387,7 @@ func TestPhoneAndMultiDevice(t *testing.T) {
 		t.Errorf("包名帮着分类: %v", a)
 	}
 	var title string
-	_ = daylogDB().QueryRow("SELECT title FROM live WHERE host='phone'").Scan(&title)
+	_ = appDB().QueryRow("SELECT title FROM live WHERE host='phone'").Scan(&title)
 	eq(t, "包名不保存", title, "")
 
 	// 电脑在线时优先显示电脑（即使手机后来切过应用）
@@ -407,13 +398,13 @@ func TestPhoneAndMultiDevice(t *testing.T) {
 	if !strings.Contains(toStr(v["now"]), "VS Code") && !strings.Contains(toStr(v["now"]), "Code") {
 		t.Errorf("电脑在线时应优先显示电脑: %v", v["now"])
 	}
-	feed := getDaylogFeed(daylogDB())
+	feed := getFeed(appDB())
 	if fv := asM(feed["view"]); fv["stale"] != false || (!strings.Contains(toStr(fv["now"]), "VS Code") && !strings.Contains(toStr(fv["now"]), "Code")) {
 		t.Errorf("首页 feed 电脑在线时也应优先显示电脑: %v", fv)
 	}
 	// 手机熄屏不会把在线的电脑标成离开
 	call(t, "POST", "/api/v1/report", ph, M{"activity": M{"idle": true}}, nil)
-	feed = getDaylogFeed(daylogDB())
+	feed = getFeed(appDB())
 	if fv := asM(feed["view"]); fv["stale"] != false {
 		t.Errorf("手机离开不应影响电脑在线状态: %v", fv)
 	}
@@ -448,8 +439,8 @@ func TestAPKDownload(t *testing.T) {
 func TestHRDeviceOnline(t *testing.T) {
 	setupDevices(t)
 	hr, _ := pairOK(t, "android", "hr-box")
-	call(t, "POST", "/api/v1/report", hr, M{"activity": M{"idle": true}}, nil) // 刚装好时报过一次（daylog 里有这台）
-	db := daylogDB()
+	call(t, "POST", "/api/v1/report", hr, M{"activity": M{"idle": true}}, nil) // 刚装好时报过一次（devices 表里有这台）
+	db := appDB()
 	_, _ = db.Exec("UPDATE devices SET last_seen=? WHERE host='hr-box'", isoSec(time.Now().Add(-time.Hour)))
 	call(t, "POST", "/api/v1/report", hr, M{"health": M{"values": M{"heart_rate_live": 80}}, "battery": M{"level": 33}}, nil)
 	for _, d := range devicesView(4) {
@@ -467,7 +458,7 @@ func TestMultiDeviceNoDoubleCount(t *testing.T) {
 	_, _ = pairOK(t, "windows", "pc1")
 	_, _ = pairOK(t, "android", "ph1")
 	day := "2026-10-15"
-	db := daylogDB()
+	db := appDB()
 	// 电脑 01:00–02:00（1h），手机 01:15–02:15（1h，与电脑重叠 45m）→ 合计应为 1h15m = 4500s
 	_, _ = db.Exec("INSERT INTO live(day, ts, end_ts, host, app, label, label_plain, cat, title, dur) VALUES (?,?,?,?,?,?,?,?,?,?)",
 		day, day+"T01:00:00+08:00", day+"T02:00:00+08:00", "pc1", "code", "VS Code", "VS Code", "写代码", "", 3600)

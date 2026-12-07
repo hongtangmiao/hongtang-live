@@ -2,21 +2,15 @@ package main
 
 import (
 	"encoding/json"
-	"log"
-	"os"
 	"strconv"
 	"strings"
 )
 
 /*
- * daylog 部分的配置：结构和原来 daylog 的 config.json 完全一样（放在 config.json 的 "daylog" 里），
- * 这样隐私规则、分类、日报这些逻辑可以逐行对照 Python 移植。
- * 第一次启动时如果有 DAYLOG_CONFIG（原 config.json 的路径）就导入一次，否则用默认值。
+ * 活动、隐私规则、日报与健康同步的默认配置与辅助读取函数（顶层字段直接存在 data/config.json 里）。
  */
 
-// dlDefaultsJSON 就是 daylog/app/settings.py 里的 DEFAULTS
 const dlDefaultsJSON = `{
- "site": {"title": "今天在干嘛", "subtitle": "实时状态面板", "owner": "我"},
  "analysis": {"enabled": true, "api_base": "https://api.deepseek.com", "api_key": "", "model": "deepseek-chat",
    "max_output_tokens": 8000, "temperature": 0.5, "timeout_sec": 240, "daily_time": "00:10", "weekly_time": "Mon 00:40"},
  "report": {"title_max_chars": 80, "max_timeline_rows": 300, "max_payload_chars": 26000, "top_apps": 15,
@@ -27,11 +21,10 @@ const dlDefaultsJSON = `{
    "hide_title_apps": ["wechat", "微信", "qq", "tim", "feishu", "飞书", "dingtalk", "钉钉", "outlook", "thunderbird", "foxmail", "mail",
      "telegram", "unigram", "discord", "quicklook", "bandizip"],
    "browser_apps": ["chrome", "msedge", "edge", "firefox", "brave", "arc", "vivaldi", "opera", "chromium", "librewolf", "zen", "floorp", "safari"]},
- "live": {"enabled": true, "public_show_title": false, "stale_sec": 180, "poll_sec": 10, "segment_gap_sec": 120, "token": "", "max_rows": 60},
+ "live": {"enabled": true, "public_show_title": false, "stale_sec": 180, "poll_sec": 10, "segment_gap_sec": 120, "max_rows": 60},
  "telegram": {"enabled": false, "bot_token": "", "chat_id": "", "send_daily": true, "send_weekly": false},
- "plugins": {"telegram": true, "ocr": true},
- "health": {"icu": {"enabled": false, "api_key": "", "athlete_id": "", "poll_min": 30, "days": 14}},
- "music": {"enabled": true, "api_base": "", "link_base": "https://music.163.com/song?id="},
+ "health": {"public": true, "icu": {"enabled": false, "api_key": "", "athlete_id": "", "poll_min": 30, "days": 14}},
+ "music": {"enabled": true},
  "app_names": {"code": "VS Code", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "explorer": "文件管理器", "wechat": "微信",
    "qq": "QQ", "potplayermini64": "PotPlayer", "photoshop": "Photoshop", "bilibili": "哔哩哔哩"},
  "categories": [
@@ -84,8 +77,8 @@ func deepMerge(base, over M) M {
 	return out
 }
 
-// normalizeDaylog：补默认值 + settings.load() 里的两个迁移（浏览器名单取并集、旧版宽松邮件正则换成严格版）
-func normalizeDaylog(d M) M {
+// normalizeActivityMap：补默认值 + 规则迁移（浏览器名单取并集、旧版宽松邮件正则换成严格版、旧模型名修正）
+func normalizeActivityMap(d M) M {
 	d = deepMerge(dlDefaults(), d)
 	priv := asM(d["privacy"])
 	if priv == nil {
@@ -120,36 +113,137 @@ func normalizeDaylog(d M) M {
 			an["model"] = "deepseek-chat"
 		}
 	}
+	if lv := asM(d["live"]); lv != nil {
+		delete(lv, "token")
+	}
+	if hl := asM(d["health"]); hl != nil {
+		delete(hl, "token")
+	}
+	if mu := asM(d["music"]); mu != nil {
+		delete(mu, "api_base")
+		delete(mu, "link_base")
+	}
 	return d
 }
 
-// importDaylogConfig：第一次启动时把原 daylog 的 config.json 搬进来（之后以 hongtang-live 的为准）
-func importDaylogConfig(c *Config) bool {
-	if c.Daylog != nil {
-		c.Daylog = normalizeDaylog(c.Daylog)
+func configActivityMap(c *Config) M {
+	raw := M{}
+	if c.Analysis != nil {
+		raw["analysis"] = c.Analysis
+	}
+	if c.Report != nil {
+		raw["report"] = c.Report
+	}
+	if c.Privacy != nil {
+		raw["privacy"] = c.Privacy
+	}
+	if c.Live != nil {
+		raw["live"] = c.Live
+	}
+	if c.Telegram != nil {
+		raw["telegram"] = c.Telegram
+	}
+	if c.Health != nil {
+		raw["health"] = c.Health
+	}
+	if c.Music != nil {
+		raw["music"] = c.Music
+	}
+	if c.AppNames != nil {
+		raw["app_names"] = c.AppNames
+	}
+	if c.Categories != nil {
+		raw["categories"] = c.Categories
+	}
+	return raw
+}
+
+func setActivityConfig(c *Config, d M) {
+	c.Analysis = asM(d["analysis"])
+	c.Report = asM(d["report"])
+	c.Privacy = asM(d["privacy"])
+	c.Live = asM(d["live"])
+	c.Telegram = asM(d["telegram"])
+	c.Health = asM(d["health"])
+	c.Music = asM(d["music"])
+	c.AppNames = asM(d["app_names"])
+	c.Categories = asA(d["categories"])
+}
+
+// migrateLegacyDaylogConfig：升级兼容——旧版 config.json 里嵌套在 "daylog" 下的配置一次性提升到顶层，避免首次启动丢密钥和规则
+func migrateLegacyDaylogConfig(rawJSON []byte, c *Config) bool {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(rawJSON, &top) != nil {
 		return false
 	}
-	var raw M
-	if p := os.Getenv("DAYLOG_CONFIG"); p != "" {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			log.Printf("[daylog] 读不到 DAYLOG_CONFIG=%s：%v，用默认配置", p, err)
-		} else if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &raw); err != nil {
-			log.Printf("[daylog] %s 不是有效的 JSON：%v，用默认配置", p, err)
-			raw = nil
-		} else {
-			log.Printf("[daylog] 已导入 %s", p)
+	rawDL, ok := top["daylog"]
+	if !ok || len(rawDL) == 0 {
+		return false
+	}
+	var dl M
+	if json.Unmarshal(rawDL, &dl) != nil || len(dl) == 0 {
+		return false
+	}
+	if c.Analysis == nil {
+		c.Analysis = asM(dl["analysis"])
+	}
+	if c.Report == nil {
+		c.Report = asM(dl["report"])
+	}
+	if c.Privacy == nil {
+		c.Privacy = asM(dl["privacy"])
+	}
+	if c.Live == nil {
+		c.Live = asM(dl["live"])
+	}
+	if c.Telegram == nil {
+		c.Telegram = asM(dl["telegram"])
+	}
+	if c.Health == nil {
+		c.Health = asM(dl["health"])
+	}
+	if c.Music == nil {
+		c.Music = asM(dl["music"])
+	}
+	if c.AppNames == nil {
+		c.AppNames = asM(dl["app_names"])
+	}
+	if c.Categories == nil {
+		c.Categories = asA(dl["categories"])
+	}
+	if c.Profile.Name == "" {
+		if owner := strings.TrimSpace(dStr(dl, "site", "owner")); owner != "" && owner != "我" {
+			c.Profile.Name = owner
 		}
 	}
-	// 登录 / 会话这些现在由 hongtang-live 自己管，不搬
-	delete(raw, "security")
-	c.Daylog = normalizeDaylog(raw)
+	if c.NetEase.API == "" {
+		if base := strings.TrimRight(strings.TrimSpace(dStr(dl, "music", "api_base")), "/"); base != "" {
+			c.NetEase.API = base
+		}
+	}
 	return true
 }
 
-/* ---------- 读取 daylog 配置的小工具（对照 Python 的 (cfg.get("x") or {}).get("y")） ---------- */
+// normalizeActivityConfig：补齐所有活动/隐私/日报默认字段；如果原本缺字段返回 true 供启动时落盘
+func normalizeActivityConfig(c *Config) bool {
+	missing := c.Analysis == nil || c.Report == nil || c.Privacy == nil || c.Live == nil ||
+		c.Telegram == nil || c.Health == nil || c.Music == nil || c.AppNames == nil || c.Categories == nil
+	n := normalizeActivityMap(configActivityMap(c))
+	setActivityConfig(c, n)
+	return missing
+}
 
-func dlCfg() M { return conf().Daylog }
+/* ---------- 读取规则/日报配置的小工具 ---------- */
+
+func dlCfg() M {
+	c := conf()
+	if c == nil {
+		return dlDefaults()
+	}
+	m := configActivityMap(c)
+	m["site"] = M{"title": c.Site.Title}
+	return m
+}
 
 func dget(m M, keys ...string) any {
 	var cur any = m
@@ -215,4 +309,9 @@ func dList(m M, keys ...string) []string {
 	return out
 }
 
-func dOwner() string { return or(dStr(dlCfg(), "site", "owner"), "我") }
+func ownerName() string {
+	if c := conf(); c != nil {
+		return or(c.Profile.Name, "我")
+	}
+	return "我"
+}

@@ -14,7 +14,7 @@ import (
 )
 
 /*
- * daylog 的公开接口和采集端上报（对照 daylog/app/server.py 的 route()）：
+ * 公开实时状态接口：
  *   GET  /api/current          此刻在干嘛（公开页轮询）
  *   GET  /api/day?d=           某一天的时间线（历史只有管理员能看）
  */
@@ -64,7 +64,7 @@ func hostIdle(host string) bool {
 
 // latestRowsByHost：每台设备最后一条（只看今天和昨天）
 func latestRowsByHost() []*curRow {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -113,7 +113,7 @@ func pickCurrent(staleSec float64) *curRow {
 
 func currentView() M {
 	cfg := dlCfg()
-	owner := dOwner()
+	owner := ownerName()
 	cur := pickCurrent(float64(dInt(cfg, 180, "live", "stale_sec")))
 	if cur == nil {
 		return M{"now": "还没有收到 " + owner + " 的活动", "stale": true, "dur_text": "", "cat": "", "label": ""}
@@ -131,7 +131,7 @@ func currentView() M {
 	}
 	// 设备报了空闲（last_app 为空且比最后一段活动新）也算离开电脑
 	markedIdle := false
-	if db := daylogDB(); db != nil && okE {
+	if db := appDB(); db != nil && okE {
 		var devSeen, devApp sql.NullString
 		var err error
 		if cur.Host != "" {

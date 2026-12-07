@@ -268,7 +268,7 @@ func sameArtist(songArtists []string, reported string) bool {
 }
 
 func musicAPIBase() string {
-	return strings.TrimRight(or(dStr(dlCfg(), "music", "api_base"), conf().NetEase.API), "/")
+	return strings.TrimRight(conf().NetEase.API, "/")
 }
 
 func httpsURL(u string) string {

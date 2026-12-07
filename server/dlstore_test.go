@@ -20,14 +20,14 @@ func TestAddSampleOutOfOrderIgnored(t *testing.T) {
 	addS(t, d, d+"T10:00:30+08:00", "chrome", "在用 Chrome", "在用 Chrome", "浏览", "")
 
 	var cnt int
-	_ = daylogDB().QueryRow("SELECT COUNT(*) FROM live WHERE day=?", d).Scan(&cnt)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM live WHERE day=?", d).Scan(&cnt)
 	eq(t, "乱序旧样本不插新行", cnt, 1)
 	cur := currentRow()
 	if cur == nil || cur.App != "code" || cur.EndTS != d+"T10:01:00+08:00" {
 		t.Fatalf("currentRow 不应被旧样本回退: %+v", cur)
 	}
 	var dur int64
-	_ = daylogDB().QueryRow("SELECT dur FROM live WHERE id=?", cur.ID).Scan(&dur)
+	_ = appDB().QueryRow("SELECT dur FROM live WHERE id=?", cur.ID).Scan(&dur)
 	eq(t, "dur 保持 60s", dur, int64(60))
 }
 
@@ -51,13 +51,13 @@ func TestAddMusicOutOfOrderAndLegacyNoDur(t *testing.T) {
 	_ = addMusic(d, d+"T10:00:20+08:00", song)
 	var last string
 	var plays, dur int64
-	_ = daylogDB().QueryRow("SELECT last_ts, plays, dur FROM music WHERE day=? AND title=?", d, "BOOM").Scan(&last, &plays, &dur)
+	_ = appDB().QueryRow("SELECT last_ts, plays, dur FROM music WHERE day=? AND title=?", d, "BOOM").Scan(&last, &plays, &dur)
 	eq(t, "last_ts 未回退", last, d+"T10:01:00+08:00")
 	eq(t, "plays 未误增", plays, int64(1))
 	eq(t, "dur 未变", dur, int64(60))
 
-	// 旧库无 dur 列（只读模式降级路径）
-	oldPath := filepath.Join(t.TempDir(), "legacy.db")
+	// 旧库无 dur 列（自动迁移补列 + dur=0 按单次最多 5 分钟封顶）
+	oldPath := filepath.Join(t.TempDir(), "app.db")
 	rawDB, err := sql.Open("sqlite", "file:"+oldPath)
 	if err != nil {
 		t.Fatal(err)
@@ -77,12 +77,9 @@ func TestAddMusicOutOfOrderAndLegacyNoDur(t *testing.T) {
 	}
 	_ = rawDB.Close()
 
-	c := cloneConfig(conf())
-	c.DaylogDB = oldPath
-	c.DaylogWriter = false
-	setConfig(c)
-	resetDaylogDB()
-	t.Cleanup(resetDaylogDB)
+	dataDir = filepath.Dir(oldPath)
+	resetAppDB()
+	t.Cleanup(resetAppDB)
 
 	ms := musicOfDay(today)
 	eq(t, "无 dur 列时 musicOfDay 正常降级", len(ms), 1)
@@ -113,7 +110,7 @@ func TestApplyMusicBlocksXVideos(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := cloneConfig(conf())
-	asM(c.Daylog["music"])["api_base"] = srv.URL
+	c.NetEase.API = srv.URL
 	setConfig(c)
 	musicCacheMu.Lock()
 	musicCache = map[string]struct {
@@ -186,6 +183,6 @@ func TestApplyMusicBlocksXVideos(t *testing.T) {
 		}
 	}
 	var cnt int
-	_ = daylogDB().QueryRow("SELECT COUNT(*) FROM music WHERE day=?", d).Scan(&cnt)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM music WHERE day=?", d).Scan(&cnt)
 	eq(t, "只写入 2 首真正音乐", cnt, 2)
 }

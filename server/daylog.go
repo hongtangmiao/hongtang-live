@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-/* ---------------- daylog 的 SQLite ---------------- */
+/* ---------------- SQLite（data/app.db） ---------------- */
 
 var (
 	dbMu       sync.Mutex
@@ -21,41 +21,44 @@ var (
 	dbFailedAt time.Time
 )
 
-// daylogDB 打开失败 60 秒后再试（daylog 比这里晚起来时不至于永久失效）
-func daylogDB() *sql.DB {
+func appDBPath() string {
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, "app.db")
+}
+
+// appDB 打开并初始化 data/app.db；打开失败 60 秒后再试
+func appDB() *sql.DB {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	if dbHandle != nil {
 		return dbHandle
 	}
-	path := conf().DaylogDB
+	path := appDBPath()
 	if path == "" {
 		return nil
 	}
 	if !dbFailedAt.IsZero() && time.Since(dbFailedAt) < 60*time.Second {
 		return nil
 	}
-	writer := conf().DaylogWriter
-	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(3000)&_pragma=query_only(1)"
-	if writer {
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				log.Printf("[daylog] mkdir %s failed: %v", dir, err)
-				dbFailedAt = time.Now()
-				return nil
-			}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Printf("[db] mkdir %s failed: %v", dir, err)
+			dbFailedAt = time.Now()
+			return nil
 		}
-		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	}
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err == nil {
 		err = db.Ping()
 	}
-	if err == nil && writer {
+	if err == nil {
 		err = dlMigrate(db)
 	}
 	if err != nil {
-		log.Printf("[daylog] open db failed: %v", err)
+		log.Printf("[db] open db failed: %v", err)
 		if db != nil {
 			db.Close()
 		}
@@ -68,7 +71,7 @@ func daylogDB() *sql.DB {
 	return db
 }
 
-func resetDaylogDB() {
+func resetAppDB() {
 	dbMu.Lock()
 	if dbHandle != nil {
 		dbHandle.Close()
@@ -86,7 +89,7 @@ func resetDaylogDB() {
 
 /* ---------------- 文案格式（全站共用） ---------------- */
 
-// 像素主题：与 daylog 同一套 8-bit 调色板
+// 像素主题：8-bit 调色板
 var catColors = map[string]string{
 	"写代码": "#ffd23f", "游戏": "#ff6b9d", "听歌": "#63e6be", "创作": "#c0b6ff",
 	"沟通": "#ffa94d", "娱乐": "#ff9ec4", "工具": "#74c0fc", "生活": "#b2f2bb",
@@ -178,7 +181,7 @@ func or(a, b string) string {
 	return b
 }
 
-/* ---------------- /api/daylog/feed ---------------- */
+/* ---------------- /api/feed ---------------- */
 
 func buildReport(db *sql.DB, yesterday string) any {
 	var day, stats, analysis, created sql.NullString
@@ -210,7 +213,7 @@ func buildReport(db *sql.DB, yesterday string) any {
 		"total_hms": str(s["total_hms"]), "top_app": top, "created_at": created.String}
 }
 
-func getDaylogFeed(db *sql.DB) M {
+func getFeed(db *sql.DB) M {
 	if db == nil {
 		return nil
 	}

@@ -25,14 +25,11 @@ services:
       - TZ=Asia/Shanghai
       - DATA_DIR=/data
       - WEB_DIR=/app/web
-      - DAYLOG_DB=/daylog/data/app.db
-      - DAYLOG_ROOT=/daylog
       - HOST_PROC=/host/proc
       - HOST_ROOT=/host/root
       - ROOT_DISK=/data
     volumes:
       - ../data:/data
-      - ../daylog:/daylog
       - /proc:/host/proc:ro
       - /etc/hostname:/host/root/etc/hostname:ro
       - /etc/os-release:/host/root/etc/os-release:ro

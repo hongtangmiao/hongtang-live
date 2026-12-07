@@ -96,10 +96,8 @@ jobs:
       - name: Run Playwright E2E tests
         run: |
           set -euo pipefail
-          mkdir -p /tmp/hl-e2e-data /tmp/hl-e2e-daylog /tmp/e2e-out
+          mkdir -p /tmp/hl-e2e-data /tmp/e2e-out
           DATA_DIR=/tmp/hl-e2e-data \
-          DAYLOG_DB=/tmp/hl-e2e-daylog/app.db \
-          DAYLOG_ROOT=/tmp/hl-e2e-daylog \
           WEB_DIR="$PWD/web" \
           PORT=8091 \
           HOST=127.0.0.1 \

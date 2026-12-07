@@ -27,7 +27,7 @@ func saveMusicCover(title, artist string, e M) {
 	if cover == "" || title == "" {
 		return
 	}
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -48,7 +48,7 @@ func backfillMusicCovers(items []musicRow) {
 	if len(items) == 0 {
 		return
 	}
-	if strings.TrimRight(or(dStr(dlCfg(), "music", "api_base"), conf().NetEase.API), "/") == "" {
+	if musicAPIBase() == "" {
 		return
 	}
 	bfMu.Lock()
@@ -106,7 +106,7 @@ func fillMusicCover(db *sql.DB, title, artist string, m M) string {
 
 // currentMusic：优先 devices.music；清空或过期就用最近一条有效播放记录（标成没在放）
 func currentMusic() any {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -195,7 +195,7 @@ func musicHistory() M {
 	if histData != nil && time.Since(histAt) < 60*time.Second {
 		return withNow(histData)
 	}
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}

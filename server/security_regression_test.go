@@ -244,22 +244,19 @@ func TestDLSettingsScrubsHealthToken(t *testing.T) {
 		cfgMu.Unlock()
 	}()
 	c := cloneConfig(origCfg)
-	if c.Daylog == nil {
-		c.Daylog = dlDefaults()
-	}
-	d := deepCopyM(c.Daylog).(map[string]any)
-	setPath(d, []string{"health", "token"}, "super-secret-health-token")
-	setPath(d, []string{"live", "token"}, "super-secret-live-token")
-	c.Daylog = d
+	normalizeActivityConfig(c)
+	setPath(c.Health, []string{"token"}, "super-secret-health-token")
+	setPath(c.Live, []string{"token"}, "super-secret-live-token")
+	setPath(c.Analysis, []string{"api_key"}, "super-secret-deepseek-key")
 	cfgMu.Lock()
 	cfgv = c
 	cfgMu.Unlock()
 
-	view := dlSettingsView()
+	view := redactedConfig()
 	raw, _ := json.Marshal(view)
 	s := string(raw)
-	if strings.Contains(s, "super-secret-health-token") || strings.Contains(s, "super-secret-live-token") {
-		t.Fatalf("dlSettingsView leaked token: %s", s)
+	if strings.Contains(s, "super-secret-health-token") || strings.Contains(s, "super-secret-live-token") || strings.Contains(s, "super-secret-deepseek-key") {
+		t.Fatalf("redactedConfig leaked token: %s", s)
 	}
 }
 

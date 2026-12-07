@@ -79,7 +79,7 @@ func main() {
 	}()
 	go func() {
 		defer func() { recover() }()
-		musicHistory() // 预热，daylog 还没起来就算了
+		musicHistory() // 预热听歌历史缓存
 	}()
 
 	sig := make(chan os.Signal, 1)
@@ -123,12 +123,8 @@ func route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, M{"ok": true})
 	case p == "/api/health":
 		c := conf()
-		var dbPath any
-		if c.DaylogDB != "" {
-			dbPath = c.DaylogDB
-		}
 		out := M{"ok": true, "server": "hongtang-live", "upstream": c.NetEase.API,
-			"daylogDb": dbPath, "daylogReady": daylogDB() != nil, "bound": ownerBound(), "ne": nsStatus()}
+			"dbReady": appDB() != nil, "bound": ownerBound(), "ne": nsStatus()}
 		for k, v := range videosStatus() {
 			out[k] = v
 		}
@@ -166,7 +162,7 @@ func route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handleDay(w, r)
-	case p == "/api/daylog/feed":
+	case p == "/api/feed":
 		if denied() {
 			return
 		}
@@ -178,9 +174,9 @@ func route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		feedMu.Unlock()
-		d := getDaylogFeed(daylogDB())
+		d := getFeed(appDB())
 		if d == nil {
-			writeJSON(w, 200, M{"ok": false, "error": "daylog db unavailable"})
+			writeJSON(w, 200, M{"ok": false, "error": "db unavailable"})
 			return
 		}
 		feedMu.Lock()
@@ -194,7 +190,7 @@ func route(w http.ResponseWriter, r *http.Request) {
 		}
 		d := musicHistory()
 		if d == nil {
-			writeJSON(w, 200, M{"ok": false, "error": "daylog db unavailable"})
+			writeJSON(w, 200, M{"ok": false, "error": "db unavailable"})
 			return
 		}
 		writeJSON(w, 200, d)

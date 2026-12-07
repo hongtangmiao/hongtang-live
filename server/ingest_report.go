@@ -36,17 +36,7 @@ type ingestErr struct {
 
 func (e *ingestErr) Error() string { return e.msg }
 
-func needWriter() *ingestErr {
-	if !conf().DaylogWriter {
-		return &ingestErr{503, "这台服务器没有开 daylog 写入"}
-	}
-	return nil
-}
-
 func ingestLive(p M, host, name string) (M, *ingestErr) {
-	if e := needWriter(); e != nil {
-		return nil, e
-	}
 	if truthy(p["idle"]) {
 		ts := isoSec(time.Now().In(loc))
 		if truthy(p["ts"]) {
@@ -78,9 +68,6 @@ func ingestLive(p M, host, name string) (M, *ingestErr) {
 }
 
 func ingestHealth(p M) (M, *ingestErr) {
-	if e := needWriter(); e != nil {
-		return nil, e
-	}
 	values, _ := p["values"].(map[string]any)
 	if len(values) == 0 {
 		return nil, &ingestErr{400, "values 为空"}
@@ -119,7 +106,7 @@ func writeIngest(w http.ResponseWriter, res M, e *ingestErr) {
 	writeJSON(w, 200, res)
 }
 
-/* ---------------- GET /api/now：新页面「いま / 此刻」一次拿全（原 daylog 首页服务端渲染的那些） ---------------- */
+/* ---------------- GET /api/now：「いま / 此刻」一次拿全 ---------------- */
 
 type devView struct {
 	Name     string `json:"name"`
@@ -131,7 +118,7 @@ type devView struct {
 
 func devicesView(limit int) []devView {
 	out := []devView{}
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return out
 	}
@@ -148,7 +135,7 @@ func devicesView(limit int) []devView {
 		}
 		t, ok := pyAware(seen)
 		online := ok && time.Since(t).Seconds() < stale
-		// 只报心率 / 电量的设备（固定心率设备）不会更新 daylog 的 last_seen：看配对设备最后一次上报
+		// 只报心率 / 电量的设备（固定心率设备）不会更新 devices 表的 last_seen：看配对设备最后一次上报
 		if !online {
 			if rt, rok := deviceSeenByHost(host); rok && time.Since(rt).Seconds() < stale*2 {
 				online = true
@@ -198,7 +185,7 @@ func handleNow(w http.ResponseWriter, r *http.Request) {
 	}
 	out := M{
 		"ok": true, "day": target, "today": today, "is_today": isToday, "admin": admin,
-		"prev": prev, "next": next, "owner": dOwner(),
+		"prev": prev, "next": next, "owner": ownerName(),
 		"apps":  appsPayload(appTotals(target), isToday && !stale),
 		"total": fmtMin(float64(totals.Total)), "total_sec": totals.Total, "app_count": totals.Apps,
 		"cats": cats, "devices": devicesView(4), "viewers": viewers(300),

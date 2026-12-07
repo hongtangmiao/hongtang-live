@@ -59,7 +59,7 @@ func devicePublic(d *Device) M {
 }
 
 func serverHints() M {
-	return M{"name": or(conf().Site.Title, "hongtang-live"), "report_sec": 30, "aw_daily": true, "writer": conf().DaylogWriter,
+	return M{"name": or(conf().Site.Title, "hongtang-live"), "report_sec": 30, "aw_daily": true, "writer": true,
 		"timezone": tzOffset()}
 }
 
@@ -350,7 +350,7 @@ func handleAdminDevices(w http.ResponseWriter, r *http.Request, sub string) {
 		name := cleanName(body.Name, d.Name)
 		host := cleanHost(body.Host)
 		if host == "" {
-			err = errors.New("daylog 里的名字（host）只能有字母、数字、. _ -")
+			err = errors.New("设备标识（host）只能有字母、数字、. _ -")
 			break
 		}
 		for _, x := range devList {
@@ -398,7 +398,7 @@ func handleAdminDevices(w http.ResponseWriter, r *http.Request, sub string) {
 	writeJSON(w, 200, devicesAdminList())
 }
 
-/* 给「此刻」页：按 daylog host 找设备的类型和电量 */
+/* 给「此刻」页：按设备 host 找设备的类型和电量 */
 func deviceByHost(host string) (kind string, bat *Battery) {
 	devMu.Lock()
 	defer devMu.Unlock()

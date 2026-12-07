@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -57,11 +58,16 @@ type Config struct {
 		Slug      string `json:"slug"`
 		PublicURL string `json:"public_url"`
 	} `json:"uptime"`
-	DaylogDB     string `json:"daylog_db"`
-	DaylogRoot   string `json:"daylog_root"` // daylog 数据目录（inbox/raw/reports/logs），空则用 env DAYLOG_ROOT
-	DaylogWriter bool   `json:"daylog_writer"`
-	Daylog       M      `json:"daylog,omitempty"` // 原 daylog config.json 的内容（隐私规则、分类、日报…）
-	Stats        struct {
+	Analysis   M     `json:"analysis,omitempty"`
+	Report     M     `json:"report,omitempty"`
+	Privacy    M     `json:"privacy,omitempty"`
+	Live       M     `json:"live,omitempty"`
+	Telegram   M     `json:"telegram,omitempty"`
+	Health     M     `json:"health,omitempty"`
+	Music      M     `json:"music,omitempty"`
+	AppNames   M     `json:"app_names,omitempty"`
+	Categories []any `json:"categories,omitempty"`
+	Stats      struct {
 		PCName     string `json:"pc_name"`
 		ServerID   string `json:"server_id"`
 		ServerName string `json:"server_name"`
@@ -70,7 +76,7 @@ type Config struct {
 		Disks      []Disk `json:"disks"`
 	} `json:"stats"`
 	Admin struct {
-		PasswordHash string `json:"password_hash"` // pbkdf2_sha256$轮数$盐$哈希（与 daylog 同格式）
+		PasswordHash string `json:"password_hash"` // pbkdf2_sha256$轮数$盐$哈希
 		Secret       string `json:"secret"`        // 管理员登录 cookie 的签名密钥
 		Epoch        int    `json:"epoch"`         // 改密码时 +1，旧 cookie 全部失效
 	} `json:"admin"`
@@ -124,16 +130,20 @@ func loadConfig(path string) (*Config, bool, error) {
 		if err := json.Unmarshal(b, c); err != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, err)
 		}
+		if migrateLegacyDaylogConfig(b, c) {
+			log.Printf("[config] 已将旧版 daylog 配置迁移到顶层字段")
+			dirty = true
+		}
 	case os.IsNotExist(err):
 		c = configFromEnv()
 		fromEnv, dirty = true, true
 	default:
 		return nil, false, err
 	}
-	fillDefaults(c)
-	if importDaylogConfig(c) {
+	if normalizeActivityConfig(c) {
 		dirty = true
 	}
+	fillDefaults(c)
 	if c.Admin.Secret == "" {
 		c.Admin.Secret = randHex(32)
 		dirty = true
@@ -182,6 +192,7 @@ func fillDefaults(c *Config) {
 	if c.Profile.Links == nil {
 		c.Profile.Links = []Link{}
 	}
+	normalizeActivityConfig(c)
 }
 
 // configFromEnv 只在第一次启动时用：把旧 compose / .env 里的值搬进 config.json
@@ -212,10 +223,6 @@ func configFromEnv() *Config {
 	c.Uptime.URL = strings.TrimRight(g("UPTIME_URL"), "/")
 	c.Uptime.Slug = g("UPTIME_SLUG")
 	c.Uptime.PublicURL = strings.TrimRight(g("UPTIME_PUBLIC_URL"), "/")
-	c.DaylogDB = g("DAYLOG_DB")
-	c.DaylogRoot = g("DAYLOG_ROOT")
-	dw := strings.ToLower(g("DAYLOG_WRITER"))
-	c.DaylogWriter = dw != "false" && dw != "0" && dw != "no" && dw != "off"
 	c.Stats.HostProc = g("HOST_PROC")
 	c.Stats.HostRoot = g("HOST_ROOT")
 	// 默认设备显示名：启动后可在设置页修改

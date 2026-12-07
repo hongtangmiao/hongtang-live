@@ -1,5 +1,5 @@
 'use strict';
-// 首页 daylog 数据拉取与统计面板占位（动态页 #tweets 已移除）
+// 首页实时状态与统计数据拉取（动态页 #tweets 已移除）
 function pageStats() {
   /* 中身は index.html の静的な #panel-stats（本家 stats.js が描画する）。ここでは空。 */
   return '';
@@ -15,7 +15,7 @@ async function loadDaylog(force = false) {
   dlState.error = null;
   paintHomeCards();
   try {
-    const r = await fetch('api/daylog/feed', { credentials: 'same-origin', cache: 'no-store' });
+    const r = await fetch('api/feed', { credentials: 'same-origin', cache: 'no-store' });
     const d = await r.json();
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || 'HTTP ' + r.status);
     dlState.data = d;

@@ -33,19 +33,26 @@ func redactedConfig() M {
 	for _, f := range secretFields {
 		set[f] = *secretPtr(c, f) != ""
 	}
-	return M{
-		"site":      c.Site,
-		"profile":   c.Profile,
-		"timezone":  c.Timezone,
-		"netease":   M{"api": c.NetEase.API, "refresh_hours": c.NetEase.RefreshHours},
-		"bangumi":   M{"user": c.Bangumi.User},
-		"jellyfin":  M{"url": c.Jellyfin.URL, "user": c.Jellyfin.User},
-		"uptime":    M{"url": c.Uptime.URL, "slug": c.Uptime.Slug, "public_url": c.Uptime.PublicURL},
-		"daylog_db": c.DaylogDB,
+	act, actSet := redactedActivityConfig(c)
+	for k, v := range actSet {
+		set[k] = v
+	}
+	out := M{
+		"site":     c.Site,
+		"profile":  c.Profile,
+		"timezone": c.Timezone,
+		"netease":  M{"api": c.NetEase.API, "refresh_hours": c.NetEase.RefreshHours},
+		"bangumi":  M{"user": c.Bangumi.User},
+		"jellyfin": M{"url": c.Jellyfin.URL, "user": c.Jellyfin.User},
+		"uptime":   M{"url": c.Uptime.URL, "slug": c.Uptime.Slug, "public_url": c.Uptime.PublicURL},
 		"stats": M{"pc_name": c.Stats.PCName, "server_id": c.Stats.ServerID, "server_name": c.Stats.ServerName,
 			"host_proc": c.Stats.HostProc, "host_root": c.Stats.HostRoot, "disks": c.Stats.Disks},
 		"secrets_set": set,
 	}
+	for k, v := range act {
+		out[k] = v
+	}
+	return out
 }
 
 func adminStatus() M {
@@ -76,8 +83,8 @@ func adminStatus() M {
 		pcLast = isoUTC(time.UnixMilli(pcAt))
 	}
 	_, ext := customAvatar()
-	return M{"netease": ne, "anime": anime, "uptime": uptimeStatus(), "daylog_ready": daylogDB() != nil,
-		"pc": M{"online": hostAlive("pc"), "last": pcLast}, "custom_avatar": ext != ""}
+	return M{"netease": ne, "anime": anime, "uptime": uptimeStatus(), "db_ready": appDB() != nil,
+		"report": reportStatus(), "pc": M{"online": hostAlive("pc"), "last": pcLast}, "custom_avatar": ext != ""}
 }
 
 type configPatch struct {
@@ -99,13 +106,13 @@ type configPatch struct {
 			Slug      string `json:"slug"`
 			PublicURL string `json:"public_url"`
 		} `json:"uptime"`
-		DaylogDB *string `json:"daylog_db"`
-		Stats    *struct {
+		Stats *struct {
 			PCName     string `json:"pc_name"`
 			ServerID   string `json:"server_id"`
 			ServerName string `json:"server_name"`
 			Disks      []Disk `json:"disks"`
 		} `json:"stats"`
+		activityPatch
 	} `json:"config"`
 	Secrets map[string]string `json:"secrets"` // 填了才改
 	Clear   []string          `json:"clear"`   // 明确要清空的
@@ -212,13 +219,6 @@ func applyPatch(c *Config, p *configPatch) error {
 			return err
 		}
 	}
-	if d := p.Config.DaylogDB; d != nil {
-		v := strings.TrimSpace(*d)
-		if v != "" && !filepath.IsAbs(v) {
-			return errors.New("daylog 数据库要写绝对路径")
-		}
-		c.DaylogDB = v
-	}
 	if s := p.Config.Stats; s != nil {
 		c.Stats.PCName, _ = limit(s.PCName, 60, "")
 		c.Stats.ServerName, _ = limit(s.ServerName, 60, "")
@@ -243,6 +243,9 @@ func applyPatch(c *Config, p *configPatch) error {
 		}
 		c.Stats.Disks = disks
 	}
+	if err := applyActivityPatch(c, p); err != nil {
+		return err
+	}
 	for _, name := range p.Clear {
 		if ptr := secretPtr(c, name); ptr != nil {
 			*ptr = ""
@@ -250,8 +253,14 @@ func applyPatch(c *Config, p *configPatch) error {
 	}
 	for name, v := range p.Secrets {
 		v = strings.TrimSpace(v)
-		if ptr := secretPtr(c, name); ptr != nil && v != "" {
-			*ptr = v
+		if ptr := secretPtr(c, name); ptr != nil {
+			if v != "" {
+				*ptr = v
+			}
+			continue
+		}
+		if _, ok := dlSecretPaths[name]; !ok {
+			return errors.New("不认识的密钥：" + name)
 		}
 	}
 	return nil
@@ -292,12 +301,16 @@ func afterConfigChange(old, c *Config) {
 	if old.Uptime != c.Uptime {
 		resetUptimeCache()
 	}
-	if old.DaylogDB != c.DaylogDB {
-		resetDaylogDB()
-	}
+	feedMu.Lock()
+	feedData = nil
+	feedMu.Unlock()
+	histMu.Lock()
+	histData = nil
+	histMu.Unlock()
 	srv.mu.Lock()
 	srv.disks = nil
 	srv.mu.Unlock()
+	dlLog("设置页修改了配置")
 }
 
 /* ---------------- 给前端用的公开站点信息 ---------------- */

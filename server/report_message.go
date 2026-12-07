@@ -167,10 +167,7 @@ func tgDailyMessage(cfg M, day, analysis *OM) string {
 	if t == nil {
 		t = NewOM()
 	}
-	title := "日报"
-	if v := dget(cfg, "site", "title"); v != nil {
-		title = pyStr(v)
-	}
+	title := or(dStr(cfg, "site", "title"), "日报")
 	head := pyStrip(pyStr(orV(analysis.G("headline"), "今天没有标题")))
 	L := []string{
 		"<b>" + pyHTMLEscape(title) + " · " + pyHTMLEscape(pyStr(day.G("date"))) + "</b>",

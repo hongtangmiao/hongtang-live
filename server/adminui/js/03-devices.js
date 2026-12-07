@@ -36,7 +36,7 @@ function renderDevices(box, D) {
   if (!(D.devices || []).length) list.append(h('p', { class: 'muted', text: '还没有配对过设备。' }));
   for (const d of D.devices || []) {
     const [fName, iName] = field('名字', { value: d.name });
-    const [fHost, iHost] = field('daylog 里的 host', { value: d.host, hint: '时间线按它区分设备；改了以后旧记录还用旧名字' });
+    const [fHost, iHost] = field('设备标识（host）', { value: d.host, hint: '时间线按它区分设备；改了以后旧记录还用旧名字' });
     const scopes = {};
     const scopeRow = h('div', { class: 'row' }, (D.scopes || []).map(s => {
       const c = h('input', { type: 'checkbox', checked: (d.scopes || []).includes(s) }); scopes[s] = c;

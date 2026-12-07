@@ -6,14 +6,12 @@ import (
 	"errors"
 	"log"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
 
 /*
- * daylog 数据库的写入和 Python 版同样口径的读取（对照 daylog/app/store.py）。
- * 只有 daylog_writer=true 时才会写；否则 daylogDB() 是只读打开的，这里的写入都会失败返回。
+ * SQLite 数据库（data/app.db）的读写与建表迁移。
  */
 
 const dlSchema = `
@@ -41,8 +39,6 @@ CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, stats TEXT NOT NULL, a
 `
 
 var dlWriteMu sync.Mutex // SQLite 同一时间只让一个写，免得 database is locked
-
-var errReadOnly = errors.New("daylog 数据库是只读打开的（daylog_writer 没开）")
 
 // dlMigrate：建表 + 老库补字段（Store.__init__ 里的那几条）
 func dlMigrate(db *sql.DB) error {
@@ -88,13 +84,10 @@ func dlMigrate(db *sql.DB) error {
 	return nil
 }
 
-func dlWriter() (*sql.DB, error) {
-	if !conf().DaylogWriter {
-		return nil, errReadOnly
-	}
-	db := daylogDB()
+func requireDB() (*sql.DB, error) {
+	db := appDB()
 	if db == nil {
-		return nil, errors.New("daylog 数据库打不开")
+		return nil, errors.New("数据库打不开")
 	}
 	return db, nil
 }
@@ -124,7 +117,7 @@ func secsBetween(a, b string) (float64, bool) {
 
 // addSample：同一个 (host, app, label, cat) 在 gap 内就延长上一段，否则新起一段
 func addSample(s sample, gapSec int) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -173,7 +166,7 @@ func addSample(s sample, gapSec int) error {
 
 // markIdle：桌面 / 锁屏期间只推进设备的 last_seen，不写 live
 func markIdle(host, name, ts string) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -186,7 +179,7 @@ func markIdle(host, name, ts string) error {
 
 // touchDevice：music 为 nil 表示不动音乐字段，"" 表示清空
 func touchDevice(host, name, ts, app, label string, music *string) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -212,7 +205,7 @@ func touchDevice(host, name, ts, app, label string, music *string) error {
 
 // musicOf：最近一首（超过 maxAge 秒就当没在放）
 func musicOf(maxAge float64) M {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -239,7 +232,7 @@ func musicOf(maxAge float64) M {
 /* ---------------- 健康 ---------------- */
 
 func addHealth(metric, ts string, value float64, unit string) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -256,7 +249,7 @@ type healthItem struct {
 }
 
 func healthLatest(days int) map[string]healthItem {
-	db := daylogDB()
+	db := appDB()
 	out := map[string]healthItem{}
 	if db == nil {
 		return out
@@ -280,7 +273,7 @@ func healthLatest(days int) map[string]healthItem {
 /* ---------------- 直播会话 ---------------- */
 
 func upsertLive(key, title, u, ts string) error {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -303,7 +296,7 @@ type liveSess struct {
 }
 
 func liveSessions(maxAge, blackAfter float64) []liveSess {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -342,7 +335,7 @@ func addMusic(day, ts string, m M) error {
 		return nil
 	}
 	artist := pyStrip(toStr(m["artist"]))
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return err
 	}
@@ -398,7 +391,7 @@ func musicMinutes(firstTS, lastTS string, plays, dur int64) int64 {
 func naiveNow() string { return time.Now().In(loc).Format("2006-01-02T15:04:05") }
 
 func touchView(vid string) {
-	db, err := dlWriter()
+	db, err := requireDB()
 	if err != nil {
 		return
 	}
@@ -408,7 +401,7 @@ func touchView(vid string) {
 }
 
 func viewers(windowSec int) int {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return 0
 	}
@@ -426,7 +419,7 @@ type curRow struct {
 }
 
 func currentRow() *curRow {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -447,7 +440,7 @@ type appTotal struct {
 
 // appTotals：按应用合并（总时长 + 最后一次用的时间），按使用总时长倒序（时长相同时按最后使用时间倒序）
 func appTotals(day string) []*appTotal {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -544,7 +537,7 @@ type dayTotal struct {
 
 func dayTotals(day string) dayTotal {
 	out := dayTotal{Cats: []M{}}
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return out
 	}
@@ -580,7 +573,7 @@ func dayTotals(day string) dayTotal {
 }
 
 func knownDays() []string {
-	db := daylogDB()
+	db := appDB()
 	if db == nil {
 		return nil
 	}
@@ -607,7 +600,7 @@ func knownDays() []string {
 }
 
 func logErr(what string, err error) {
-	if err != nil && !strings.Contains(err.Error(), "只读") {
-		log.Printf("[daylog] %s: %v", what, err)
+	if err != nil {
+		log.Printf("[db] %s: %v", what, err)
 	}
 }

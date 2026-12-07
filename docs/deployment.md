@@ -9,7 +9,7 @@
 | 端口 | 容器内监听 `8787`，默认映射宿主机 `8090` |
 | 配置 | `data/config.json`（权限 `600`）：首次启动自动生成，之后全部在 `/admin` 修改 |
 | 设备 | `data/devices.json`（权限 `600`，只存口令 SHA-256 哈希） |
-| 日报数据 | 挂载到容器 `/daylog`（SQLite 库、inbox、raw、reports、logs） |
+| 日报数据 | 统一保存在 `data/`（`app.db`、`inbox/`、`raw/`、`reports/`、`logs/`） |
 | 设置页 | `https://<你的域名>/admin`（首次启动从 `docker logs hongtang-live` 获取一次性设置码） |
 
 > **安全提醒**：公网访问请务必经过 HTTPS 反向代理，切勿直接将 8090 端口以明文 HTTP 暴露到公网。
@@ -33,8 +33,8 @@
 
 ## 每天的流程
 
-- 电脑端 `hl-agent` 每 30 秒上报活动 / 正在听、每 4 秒上报系统资源，并定时上传前一天的 ActivityWatch 导出（`/api/v1/aw` → `inbox/`）。
-- 启用 `daylog_writer` 后，每天 00:10 自动处理 inbox（聚合 → AI 日报 → 入库与 Telegram 推送），周一 00:40 生成周报。
+- 电脑端 `hl-agent` 每 30 秒上报活动 / 正在听、每 4 秒上报系统资源，并定时上传前一天的 ActivityWatch 导出（`/api/v1/aw` → `data/inbox/`）。
+- 每天 00:10 自动处理 `data/inbox/`（聚合 → AI 日报 → 入库、写入 `data/reports/` 并推送 Telegram），周一 00:40 生成周报。
 - 配置 Intervals.icu 后，每 30 分钟同步一次健康数据。
 
 ## 更新与回滚

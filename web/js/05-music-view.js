@@ -115,7 +115,7 @@ function mxColRecent(st) {
   </section>`;
 }
 
-/* 第 2 列：ランキング（默认 7 天以网易云为主 + 30 天 daylog + 所有时间网易云） */
+/* 第 2 列：ランキング（默认 7 天以网易云为主 + 30 天本地听歌记录 + 所有时间网易云） */
 function mxColRank(st) {
   const h = st.hist || {};
   const win = st.mxRankWin || 'd7';
@@ -159,7 +159,7 @@ function mxColRank(st) {
   const srcHref = isNeSource
     ? (st.prof ? 'https://music.163.com/#/user/songs/rank?id=' + st.prof.userId : 'https://music.163.com/')
     : '#now';
-  const srcLabel = isNeSource ? t('mx_src_ne') : t('mx_src_daylog');
+  const srcLabel = isNeSource ? t('mx_src_ne') : t('mx_src_local');
 
   const chip = (k, label) =>
     `<button class="mx-chip${win === k ? ' on' : ''}" type="button" data-mx-rank="${k}">${label}</button>`;

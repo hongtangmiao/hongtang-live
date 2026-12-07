@@ -61,7 +61,7 @@ const I18N = {
     dl_empty: '今日のアクティビティ記録はまだありません',
 
     /* music */
-    mu_sub: 'いま再生中・今日の曲 (daylog)、再生ランキング、プレイリスト、お気に入りのまとめ。',
+    mu_sub: 'いま再生中・今日の曲、再生ランキング、プレイリスト、お気に入りのまとめ。',
     pill_playing: '再生中', pill_paused: '一時停止',
     mx_playing: 'いま再生中', mx_last: '最後に聴いた曲', mx_src_ne: '网易云 で 見る',
     mx_top_artists: 'よく聴いているアーティスト',
@@ -70,7 +70,7 @@ const I18N = {
     mx_mine: 'マイプレイリスト', mx_list: '一覧', mx_library: 'ライブラリ',
     mx_first_fav: 'いちばん人気', mx_likes_total: '曲の合計', mx_artists: 'アーティスト',
     mx_tracks: '曲一覧',
-    mx_src_daylog: 'daylog で 見る', mx_today: '今日の曲', mx_today_songs: '曲（今日）', mx_today_plays: '再生（今日）',
+    mx_src_local: 'いま で 見る', mx_today: '今日の曲', mx_today_songs: '曲（今日）', mx_today_plays: '再生（今日）',
     mx_rank: 'よく聴く曲', mx_rank_songs: '曲数', mx_rank_plays: '再生回数',
     mx_days: '日', mx_all_time: '全期間', mx_play_short: '再生', mx_owner_view: 'シェア中',
     mx_just_now: 'たった今', mx_min_ago: '分前', mx_hour_ago: '時間前', mx_day_ago: '日前',

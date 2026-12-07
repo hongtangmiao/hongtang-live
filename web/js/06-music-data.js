@@ -1,6 +1,6 @@
 'use strict';
 // 音乐页：取数据、正在听轮询、歌单展开、事件绑定
-/* 正在听：读 daylog 的 devices.music */
+/* 正在听：读 devices.music */
 async function fetchNow() {
   if (!NET.proxy) return null;
   try {
@@ -18,7 +18,7 @@ async function fetchNow() {
   return null;
 }
 
-/* 听歌历史（daylog 的 SQLite，由网关读出） */
+/* 听歌历史（本地 SQLite，由服务端读出） */
 async function fetchHistory() {
   try {
     if (!NET.proxy) return null;
@@ -84,7 +84,7 @@ async function loadMusic() {
     // 站点账号资料已在 session 里（秒开），先挂上，首屏就能显示账号名
     mxState.prof = NET.profile || null;
 
-    // 听歌记录是本地 daylog 数据（~0.1s），先渲染首屏：正在听 / 今日 / 排行
+    // 听歌记录是本地数据库数据（~0.1s），先渲染首屏：正在听 / 今日 / 排行
     mxState.hist = await histP;
     mxState.now = (mxState.hist && mxState.hist.now) || await nowP;
     if (mxState.hist) mxPaint();
