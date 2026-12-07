@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -95,8 +96,10 @@ func TestPairFlow(t *testing.T) {
 	if strings.Contains(string(b), tok) || !strings.Contains(string(b), tokenHash(tok)) {
 		t.Error("devices.json 只能存哈希")
 	}
-	if st, _ := os.Stat(filepath.Join(dataDir, "devices.json")); st.Mode().Perm() != 0o600 {
-		t.Errorf("devices.json 权限 %v", st.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(filepath.Join(dataDir, "devices.json")); st.Mode().Perm() != 0o600 {
+			t.Errorf("devices.json 权限 %v", st.Mode().Perm())
+		}
 	}
 
 	code, out := call(t, "GET", "/api/v1/device", tok, nil, nil)

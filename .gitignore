@@ -1,11 +1,14 @@
-
-admintest.out
+# 编译产物 / 运行时
 bin/
-build.log
 data/
 .env
 *.tmp
-# 测试输出
-# 编译产物 / 运行时
+*.apk
+*.keystore
+*.jks
 .android-check/
+
+# 测试输出
+admintest.out
+build.log
 tests/e2e/screenshots/

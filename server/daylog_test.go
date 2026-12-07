@@ -23,13 +23,8 @@ func setupDL(t *testing.T, showTitle bool) {
 	c.DaylogWriter = true
 	c.DaylogDB = filepath.Join(dataDir, "app.db")
 	setConfig(c)
-	dbMu.Lock()
-	if dbHandle != nil {
-		dbHandle.Close()
-		dbHandle = nil
-	}
-	dbFailedAt = time.Time{}
-	dbMu.Unlock()
+	resetDaylogDB()
+	t.Cleanup(resetDaylogDB)
 	loadStatusTexts()
 }
 

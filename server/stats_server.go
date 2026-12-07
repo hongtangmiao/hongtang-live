@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -335,13 +334,8 @@ func srvDisk() []M {
 	}
 	out := []M{}
 	for _, d := range conf().Stats.Disks {
-		var st syscall.Statfs_t
-		if syscall.Statfs(d.Path, &st) != nil {
-			continue
-		}
-		total := float64(st.Blocks) * float64(st.Bsize)
-		free := float64(st.Bavail) * float64(st.Bsize)
-		if total == 0 {
+		total, free, ok := statfsUsage(d.Path)
+		if !ok {
 			continue
 		}
 		out = append(out, M{"mountpoint": d.Label, "label": d.Label, "name": d.Label, "model": nil,
