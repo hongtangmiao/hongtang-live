@@ -27,6 +27,7 @@ const (
 	minPassword   = 8
 	loginWindow   = 10 * time.Minute
 	loginMaxFails = 10
+	loginMaxIPs   = 4096
 )
 
 // hashPassword 与 daylog 的格式一致（pbkdf2_sha256$轮数$盐$十六进制哈希），以后合并时可以直接沿用 daylog 的密码
@@ -159,15 +160,53 @@ func clientIP(r *http.Request) string {
 	return peer
 }
 
+func pruneFailsLocked(now time.Time) {
+	for k, list := range fails {
+		keep := list[:0]
+		for _, t := range list {
+			if now.Sub(t) < loginWindow {
+				keep = append(keep, t)
+			}
+		}
+		if len(keep) == 0 {
+			delete(fails, k)
+		} else {
+			fails[k] = keep
+		}
+	}
+	for len(fails) >= loginMaxIPs {
+		var oldestK string
+		var oldestT time.Time
+		for k, list := range fails {
+			last := list[len(list)-1]
+			if oldestK == "" || last.Before(oldestT) {
+				oldestK, oldestT = k, last
+			}
+		}
+		if oldestK == "" {
+			break
+		}
+		delete(fails, oldestK)
+	}
+}
+
 func loginBlocked(ip string) int {
 	failMu.Lock()
 	defer failMu.Unlock()
 	now := time.Now()
-	keep := fails[ip][:0]
-	for _, t := range fails[ip] {
+	list, ok := fails[ip]
+	if !ok {
+		return 0
+	}
+	keep := list[:0]
+	for _, t := range list {
 		if now.Sub(t) < loginWindow {
 			keep = append(keep, t)
 		}
+	}
+	if len(keep) == 0 {
+		delete(fails, ip)
+		return 0
 	}
 	fails[ip] = keep
 	if len(keep) >= loginMaxFails {
@@ -178,7 +217,11 @@ func loginBlocked(ip string) int {
 
 func loginFailed(ip string) {
 	failMu.Lock()
-	fails[ip] = append(fails[ip], time.Now())
+	now := time.Now()
+	if _, exists := fails[ip]; !exists && len(fails) >= loginMaxIPs {
+		pruneFailsLocked(now)
+	}
+	fails[ip] = append(fails[ip], now)
 	n := len(fails[ip])
 	failMu.Unlock()
 	time.Sleep(time.Duration(minInt(n, 8)) * 250 * time.Millisecond) // 越错越慢
@@ -364,11 +407,18 @@ func adminPassword(w http.ResponseWriter, r *http.Request) {
 	if !adminPost(w, r, &in) {
 		return
 	}
+	ip := clientIP(r)
+	if wait := loginBlocked(ip); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+		writeJSON(w, 429, M{"ok": false, "error": "尝试太频繁，" + strconv.Itoa(wait) + " 秒后再试"})
+		return
+	}
 	if !checkPassword(conf().Admin.PasswordHash, in.Old) {
-		loginFailed(clientIP(r))
+		loginFailed(ip)
 		writeJSON(w, 401, M{"ok": false, "error": "原密码不对"})
 		return
 	}
+	loginOK(ip)
 	if len([]rune(in.New)) < minPassword {
 		writeJSON(w, 400, M{"ok": false, "error": "新密码至少 " + strconv.Itoa(minPassword) + " 位"})
 		return

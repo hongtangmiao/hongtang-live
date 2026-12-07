@@ -386,7 +386,8 @@ function loadHome() {
   stopHomeLive();
   hmTimer = setInterval(() => {
     if (document.hidden) return;   // 后台标签页不轮询
-    if (!document.getElementById('hmHealthBox')) {
+    const isX2 = window.HL_UI && window.HL_UI.getMode() === 'x2';
+    if (!isX2 && !document.getElementById('hmHealthBox')) {
       stopHomeLive();
       return;
     }

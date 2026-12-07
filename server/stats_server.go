@@ -111,9 +111,10 @@ var (
 	reNetLine = regexp.MustCompile(`^\s*([^:]+):\s*(\d+)\s+(?:\d+\s+){7}(\d+)\s`)
 	reVirtual = regexp.MustCompile(`^(lo|veth|br-|docker|virbr|tun|tap|wg-|docker0)`)
 	rePretty  = regexp.MustCompile(`(?m)^PRETTY_NAME="?([^"\n]+)"?`)
+	reMemLine = regexp.MustCompile(`(?m)^([A-Za-z_]+):\s+(\d+)`)
 )
 
-func srvHostname() string {
+func srvHostnameLocked() string {
 	if srv.osLoaded {
 		return srv.hostname
 	}
@@ -124,14 +125,20 @@ func srvHostname() string {
 	return h
 }
 
-func srvOsName() string {
+func srvHostname() string {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	return srvHostnameLocked()
+}
+
+func srvOsNameLocked() string {
 	if !srv.osLoaded {
 		rel := readFile(filepath.Join(conf().Stats.HostRoot, "etc/os-release"))
 		pretty := "Linux"
 		if m := rePretty.FindStringSubmatch(rel); m != nil {
 			pretty = m[1]
 		}
-		srv.hostname = srvHostname()
+		srv.hostname = srvHostnameLocked()
 		srv.osName = pretty
 		srv.osLoaded = true
 	}
@@ -196,7 +203,7 @@ func srvSample() {
 		}
 		ghz := jsRound(avg) / 1000
 		srv.cpu = M{
-			"timestamp": now, "hostname": srvHostname(), "osName": srvOsName(), "osVersion": "Linux", "osBuild": "",
+			"timestamp": now, "hostname": srvHostnameLocked(), "osName": srvOsNameLocked(), "osVersion": "Linux", "osBuild": "",
 			"name": name, "usagePercent": jsRound(u*10) / 10, "speedGHz": ghz, "performancePercent": nil,
 			"processes": srvCountProcesses(), "threads": threads, "handles": nil,
 			"uptimeMs": up * 1000, "bootTime": float64(now) - up*1000, "baseSpeedGHz": ghz,
@@ -209,14 +216,12 @@ func srvSample() {
 
 	/* メモリ */
 	if mi := readFile(hp("meminfo")); mi != "" {
-		get := func(k string) float64 {
-			m := regexp.MustCompile(`(?m)^` + k + `:\s+(\d+)`).FindStringSubmatch(mi)
-			if m == nil {
-				return 0
-			}
-			v, _ := strconv.ParseFloat(m[1], 64)
-			return v * 1024
+		memVals := map[string]float64{}
+		for _, m := range reMemLine.FindAllStringSubmatch(mi, -1) {
+			v, _ := strconv.ParseFloat(m[2], 64)
+			memVals[m[1]] = v * 1024
 		}
+		get := func(k string) float64 { return memVals[k] }
 		total := get("MemTotal")
 		avail := get("MemAvailable")
 		if avail == 0 {
@@ -228,7 +233,7 @@ func srvSample() {
 			pct = (total - avail) / total * 100
 		}
 		srv.memory = M{
-			"timestamp": now, "hostname": srvHostname(), "installed": total, "total": total,
+			"timestamp": now, "hostname": srvHostnameLocked(), "installed": total, "total": total,
 			"used": maxF(0, total-avail), "available": avail, "usagePercent": pct,
 			"compressed": 0, "hardwareReserved": 0, "committed": get("Committed_AS"), "commitLimit": get("CommitLimit"),
 			"pageFile": M{"used": maxF(0, swapT-swapF), "total": swapT},
@@ -281,11 +286,11 @@ func srvSample() {
 		}
 		for _, a := range ads {
 			full = append(full, M{"name": a.name, "description": a.name, "kind": "ethernet", "mediaType": "802.3",
-				"mac": nil, "linkSpeed": nil, "isDefault": a.name == first, "ipv4": nil, "ipv6": nil,
+				"linkSpeed": nil, "isDefault": a.name == first,
 				"bytesReceived": a.rx, "bytesSent": a.tx, "recvBytesPerSec": a.rxps, "sentBytesPerSec": a.txps, "wifi": nil})
 			short = append(short, M{"name": a.name, "bytesReceived": a.rx, "bytesSent": a.tx})
 		}
-		srv.network = M{"timestamp": now, "hostname": srvHostname(), "gateway": nil, "gatewayDev": nil, "dns": []any{}, "adapters": full}
+		srv.network = M{"timestamp": now, "hostname": srvHostnameLocked(), "adapters": full}
 		pushRing(srv.rings, "network", M{"data": M{"timestamp": now, "adapters": short}, "sampledAt": sampled})
 		np := &struct {
 			t float64

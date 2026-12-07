@@ -147,6 +147,18 @@ func loadState() *State {
 	return s
 }
 
+func (s *State) clone() *State {
+	if s == nil {
+		return &State{AWDone: map[string]string{}}
+	}
+	c := *s
+	c.AWDone = make(map[string]string, len(s.AWDone))
+	for k, v := range s.AWDone {
+		c.AWDone[k] = v
+	}
+	return &c
+}
+
 func saveState(s *State) {
 	stMu.Lock()
 	defer stMu.Unlock()

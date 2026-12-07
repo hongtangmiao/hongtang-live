@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -115,9 +116,9 @@ func TestUptimeUnconfigured(t *testing.T) {
 }
 
 func TestUptimeErrorSanitizedAndBackoff(t *testing.T) {
-	hits := 0
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		w.WriteHeader(502)
 	}))
 	defer srv.Close()
@@ -140,11 +141,11 @@ func TestUptimeErrorSanitizedAndBackoff(t *testing.T) {
 	if got := toStr(d["error"]); got != "upstream unavailable" {
 		t.Errorf("public error = %q, want %q (must not leak internal URL)", got, "upstream unavailable")
 	}
-	firstHits := hits
+	firstHits := hits.Load()
 	// 退避期内再次请求不应穿透上游
 	_ = getUptime(false)
-	if hits != firstHits {
-		t.Errorf("expected failure backoff to prevent upstream hit, got %d -> %d", firstHits, hits)
+	if cur := hits.Load(); cur != firstHits {
+		t.Errorf("expected failure backoff to prevent upstream hit, got %d -> %d", firstHits, cur)
 	}
 	// 管理员状态仍保留详细错误便于排查
 	if stErr := toStr(uptimeStatus()["error"]); stErr == "" {

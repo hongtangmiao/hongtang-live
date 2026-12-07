@@ -210,7 +210,7 @@ func sectionData(host, sec string) any {
 			}
 			return srv.network
 		}
-		raw := asM(snap["network"])
+		raw := sanitizeNetwork(asM(snap["network"]))
 		if raw == nil {
 			return nil
 		}

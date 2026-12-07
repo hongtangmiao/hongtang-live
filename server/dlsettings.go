@@ -64,6 +64,7 @@ func dlSettingsView() M {
 		setPath(d, p, "")
 	}
 	setPath(d, []string{"live", "token"}, "")
+	setPath(d, []string{"health", "token"}, "")
 	inbox, _ := filepath.Glob(dlPath("inbox", "*.json"))
 	failed, _ := filepath.Glob(dlPath("inbox", "*.json.failed"))
 	last := ""
@@ -83,7 +84,7 @@ func dlSettingsView() M {
 	}
 	return M{"daylog": d, "secrets_set": set, "status": M{
 		"writer": conf().DaylogWriter, "root": root, "root_ok": rootOK, "db_ready": daylogDB() != nil,
-		"inbox": len(inbox), "failed": len(failed), "last_report": last, "busy": busy, "status_texts_error": stErr,
+		"inbox": len(inbox), "failed": len(failed), "last_report": last, "busy": busy, "status_texts_error": statusTextsErr(),
 	}}
 }
 

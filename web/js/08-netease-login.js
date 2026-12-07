@@ -87,10 +87,10 @@ async function nePhoneLogin(ov) {
   hint.textContent = t('ne_qr_wait');
   try {
     const r = await NET.post('login/cellphone', { phone, password: pass, countrycode: '86' });
-    if (r.code === 200 && r.cookie) {
-      NET.cookie = r.cookie;
+    if (r.code === 200 && (r.cookie || r.profile || NET.proxy)) {
+      if (!NET.proxy && r.cookie) NET.cookie = r.cookie;
       const prof = await NET.whoami();
-      if (!prof) { NET.clear(); hint.textContent = t('ne_cookie_warn'); return; }
+      if (!prof) { if (!NET.proxy) NET.clear(); hint.textContent = t('ne_cookie_warn'); return; }
       closeNeModal();
       toast(t('ne_login_ok'));
       render(true);

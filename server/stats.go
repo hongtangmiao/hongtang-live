@@ -150,8 +150,12 @@ func initPC() {
 			continue
 		}
 		if at := toNum(raw["at"]); at > 0 && asM(raw["snapshot"]) != nil {
+			snap := asM(raw["snapshot"])
+			if n := asM(snap["network"]); n != nil {
+				snap["network"] = sanitizeNetwork(n)
+			}
 			st := pcSlot(id)
-			st.at, st.snap = int64(at), asM(raw["snapshot"])
+			st.at, st.snap = int64(at), snap
 		}
 	}
 }
@@ -228,17 +232,7 @@ func pcReportTo(id string, raw M) (string, int64) {
 		snap[k] = orNil(v)
 	}
 	if n := asM(snap["network"]); n != nil {
-		if _, a := n["publicIpv4"]; a {
-			n = clone(n)
-			delete(n, "publicIpv4")
-			delete(n, "publicIpv6")
-			snap["network"] = n
-		}
-		if _, b := n["publicIpv6"]; b {
-			n = clone(n)
-			delete(n, "publicIpv6")
-			snap["network"] = n
-		}
+		snap["network"] = sanitizeNetwork(n)
 	}
 	pc.snap = snap
 	pc.at = time.Now().UnixMilli()
@@ -287,6 +281,33 @@ func pcReportTo(id string, raw M) (string, int64) {
 		pcPersistSlot(id)
 	}
 	return host, at
+}
+
+// sanitizeNetwork：统计页公开可见，剥离公网/局域网 IP、MAC、网关和 DNS
+func sanitizeNetwork(raw M) M {
+	if raw == nil {
+		return nil
+	}
+	n := clone(raw)
+	for _, k := range []string{"publicIpv4", "publicIpv6", "gateway", "gatewayDev", "dns"} {
+		delete(n, k)
+	}
+	if rawAds, ok := raw["adapters"]; ok {
+		ads := []any{}
+		for _, a := range asA(rawAds) {
+			am := asM(a)
+			if am == nil {
+				continue
+			}
+			c := clone(am)
+			for _, k := range []string{"ipv4", "ipv6", "mac", "gateway", "dns"} {
+				delete(c, k)
+			}
+			ads = append(ads, c)
+		}
+		n["adapters"] = ads
+	}
+	return n
 }
 
 func numOr0(v any) any {

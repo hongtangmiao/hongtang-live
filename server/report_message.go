@@ -186,7 +186,7 @@ func tgDailyMessage(cfg M, day, analysis *OM) string {
 	if len(cats) > 0 {
 		var parts []string
 		for _, c := range cats {
-			parts = append(parts, pyStr(c.G("name"))+" "+tgFmt(c.G("sec")))
+			parts = append(parts, pyHTMLEscape(pyStr(c.G("name")))+" "+tgFmt(c.G("sec")))
 		}
 		L = append(L, strings.Join(parts, " · "))
 	}
@@ -197,7 +197,7 @@ func tgDailyMessage(cfg M, day, analysis *OM) string {
 			if i >= 3 {
 				break
 			}
-			names = append(names, pyStr(getOr(x, "title", "")))
+			names = append(names, pyHTMLEscape(pyStr(getOr(x, "title", ""))))
 		}
 		more := ""
 		if len(songs) > 3 {
@@ -228,6 +228,8 @@ func orV(v, def any) any {
 	return def
 }
 
+var tgSleep = time.Sleep
+
 func tgSend(cfg M, text string) bool {
 	token := pyStrip(dStr(cfg, "telegram", "bot_token"))
 	chat := pyStrip(dStr(cfg, "telegram", "chat_id"))
@@ -236,25 +238,43 @@ func tgSend(cfg M, text string) bool {
 		return false
 	}
 	form := url.Values{"chat_id": {chat}, "text": {runeCut(text, 3900)}, "parse_mode": {"HTML"}, "disable_web_page_preview": {"true"}}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+token+"/sendMessage", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		// 错误信息里会带 URL（含 bot token），不能原样写日志
-		dlLog("telegram 发送失败：" + strings.ReplaceAll(err.Error(), token, "***"))
+	payload := form.Encode()
+	endpoint := "https://api.telegram.org/bot" + token + "/sendMessage"
+	for attempt := 0; attempt < 3; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(payload))
+		if err != nil {
+			cancel()
+			dlLog("telegram 发送失败：" + strings.ReplaceAll(err.Error(), token, "***"))
+			return false
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			cancel()
+			// 错误信息里会带 URL（含 bot token），不能原样写日志
+			dlLog("telegram 发送失败：" + strings.ReplaceAll(err.Error(), token, "***"))
+			if attempt < 2 {
+				tgSleep(time.Duration(attempt+1) * 2 * time.Second)
+				continue
+			}
+			return false
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		cancel()
+		if resp.StatusCode == 200 {
+			dlLog("telegram：已发送")
+			return true
+		}
+		dlLog(fmt.Sprintf("telegram：发送失败（HTTP %d）", resp.StatusCode))
+		if (resp.StatusCode == 429 || resp.StatusCode >= 500) && attempt < 2 {
+			tgSleep(time.Duration(attempt+1) * 2 * time.Second)
+			continue
+		}
 		return false
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	ok := resp.StatusCode == 200
-	if ok {
-		dlLog("telegram：已发送")
-	} else {
-		dlLog(fmt.Sprintf("telegram：发送失败（HTTP %d）", resp.StatusCode))
-	}
-	return ok
+	return false
 }
 
 func tgOnDaily(cfg M, day, analysis *OM) {

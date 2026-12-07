@@ -45,7 +45,7 @@ func daylogDB() *sql.DB {
 				return nil
 			}
 		}
-		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_txlock=immediate"
+		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err == nil {

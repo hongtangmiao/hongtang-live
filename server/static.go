@@ -75,6 +75,8 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", ct)
 	h.Set("Cache-Control", cache)
 	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	http.ServeContent(w, r, "", mod, bytes.NewReader(b)) // 处理 HEAD / 304 / Range
 }
 

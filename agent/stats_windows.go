@@ -32,22 +32,22 @@ import (
  */
 
 var (
-	pdh                          = windows.NewLazySystemDLL("pdh.dll")
-	procPdhOpenQuery             = pdh.NewProc("PdhOpenQueryW")
-	procPdhAddEnglishCounter     = pdh.NewProc("PdhAddEnglishCounterW")
-	procPdhCollectQueryData      = pdh.NewProc("PdhCollectQueryData")
-	procPdhGetFormattedValue     = pdh.NewProc("PdhGetFormattedCounterValue")
-	procPdhGetFormattedArray     = pdh.NewProc("PdhGetFormattedCounterArrayW")
-	procPdhCloseQuery            = pdh.NewProc("PdhCloseQuery")
-	procGetTickCount64           = kernel32.NewProc("GetTickCount64")
-	procGetPhysicallyInstalled   = kernel32.NewProc("GetPhysicallyInstalledSystemMemory")
-	procGlobalMemoryStatusEx     = kernel32.NewProc("GlobalMemoryStatusEx")
-	iphlpapi                     = windows.NewLazySystemDLL("iphlpapi.dll")
-	procGetIfEntry2              = iphlpapi.NewProc("GetIfEntry2")
-	dxgiDLL                      = windows.NewLazySystemDLL("dxgi.dll")
-	procCreateDXGIFactory1       = dxgiDLL.NewProc("CreateDXGIFactory1")
-	d3d11DLL                     = windows.NewLazySystemDLL("d3d11.dll")
-	procD3D11CreateDevice        = d3d11DLL.NewProc("D3D11CreateDevice")
+	pdh                        = windows.NewLazySystemDLL("pdh.dll")
+	procPdhOpenQuery           = pdh.NewProc("PdhOpenQueryW")
+	procPdhAddEnglishCounter   = pdh.NewProc("PdhAddEnglishCounterW")
+	procPdhCollectQueryData    = pdh.NewProc("PdhCollectQueryData")
+	procPdhGetFormattedValue   = pdh.NewProc("PdhGetFormattedCounterValue")
+	procPdhGetFormattedArray   = pdh.NewProc("PdhGetFormattedCounterArrayW")
+	procPdhCloseQuery          = pdh.NewProc("PdhCloseQuery")
+	procGetTickCount64         = kernel32.NewProc("GetTickCount64")
+	procGetPhysicallyInstalled = kernel32.NewProc("GetPhysicallyInstalledSystemMemory")
+	procGlobalMemoryStatusEx   = kernel32.NewProc("GlobalMemoryStatusEx")
+	iphlpapi                   = windows.NewLazySystemDLL("iphlpapi.dll")
+	procGetIfEntry2            = iphlpapi.NewProc("GetIfEntry2")
+	dxgiDLL                    = windows.NewLazySystemDLL("dxgi.dll")
+	procCreateDXGIFactory1     = dxgiDLL.NewProc("CreateDXGIFactory1")
+	d3d11DLL                   = windows.NewLazySystemDLL("d3d11.dll")
+	procD3D11CreateDevice      = d3d11DLL.NewProc("D3D11CreateDevice")
 )
 
 const (
@@ -211,7 +211,9 @@ func loadStatic() (*staticInfo, error) {
 	select {
 	case <-done:
 	case <-time.After(90 * time.Second):
-		_ = cmd.Process.Kill()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
 		return nil, agentErr("硬件信息查询超时")
 	}
 	if err != nil {
@@ -240,10 +242,10 @@ type dxgiDesc1 struct {
 }
 
 type gpuAdapter struct {
-	name                    string
-	vendor                  uint32
-	dedicated, shared       float64
-	luid                    string // 计数器实例名里的写法：luid_0x00000000_0x0000D1A5
+	name              string
+	vendor            uint32
+	dedicated, shared float64
+	luid              string // 计数器实例名里的写法：luid_0x00000000_0x0000D1A5
 }
 
 var iidDXGIFactory1 = windows.GUID{Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: [8]byte{0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}}
@@ -408,28 +410,30 @@ func ifOctets(luid uint64) (uint64, uint64, bool) {
 var reVirtualNIC = regexp.MustCompile(`(?i)virtual|hyper-v|vmware|virtualbox|vethernet|wsl|tap-|wireguard|tailscale|zerotier|loopback|bluetooth|wan miniport|teredo|isatap`)
 
 type netAdapter struct {
-	name, desc, kind, media, mac string
-	linkSpeed                    float64
-	gateway                      string
-	dns                          []string
-	ipv4, ipv6                   string
-	luid                         uint64
-	metric                       uint32
+	name, desc, kind, media string
+	linkSpeed               float64
+	hasGateway              bool
+	luid                    uint64
+	metric                  uint32
 }
 
 func listAdapters() []netAdapter {
 	var size uint32 = 15000
 	var buf []byte
+	var ret error
 	for i := 0; i < 3; i++ {
 		buf = make([]byte, size)
-		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_GATEWAYS|windows.GAA_FLAG_SKIP_ANYCAST|windows.GAA_FLAG_SKIP_MULTICAST,
+		ret = windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_GATEWAYS|windows.GAA_FLAG_SKIP_ANYCAST|windows.GAA_FLAG_SKIP_MULTICAST,
 			0, (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])), &size)
-		if err == nil {
+		if ret == nil {
 			break
 		}
-		if err != windows.ERROR_BUFFER_OVERFLOW {
+		if ret != windows.ERROR_BUFFER_OVERFLOW {
 			return nil
 		}
+	}
+	if ret != nil || len(buf) == 0 {
+		return nil
 	}
 	var out []netAdapter
 	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); a != nil; a = a.Next {
@@ -445,34 +449,10 @@ func listAdapters() []netAdapter {
 		if a.IfType == 71 {
 			ad.kind, ad.media = "wifi", "Native 802.11"
 		}
-		if a.PhysicalAddressLength > 0 {
-			parts := make([]string, a.PhysicalAddressLength)
-			for i := range parts {
-				parts[i] = fmt.Sprintf("%02X", a.PhysicalAddress[i])
-			}
-			ad.mac = strings.Join(parts, "-")
-		}
-		for u := a.FirstUnicastAddress; u != nil; u = u.Next {
-			ip := u.Address.IP()
-			if ip == nil {
-				continue
-			}
-			if v4 := ip.To4(); v4 != nil {
-				if ad.ipv4 == "" {
-					ad.ipv4 = v4.String()
-				}
-			} else if ip.IsGlobalUnicast() && ad.ipv6 == "" {
-				ad.ipv6 = ip.String()
-			}
-		}
 		for g := a.FirstGatewayAddress; g != nil; g = g.Next {
-			if ip := g.Address.IP(); ip != nil && ip.To4() != nil && ad.gateway == "" {
-				ad.gateway = ip.String()
-			}
-		}
-		for d := a.FirstDnsServerAddress; d != nil; d = d.Next {
-			if ip := d.Address.IP(); ip != nil && !ip.IsLinkLocalUnicast() {
-				ad.dns = append(ad.dns, ip.String())
+			if ip := g.Address.IP(); ip != nil && ip.To4() != nil {
+				ad.hasGateway = true
+				break
 			}
 		}
 		out = append(out, ad)
@@ -483,19 +463,19 @@ func listAdapters() []netAdapter {
 /* ---------------- 汇总 ---------------- */
 
 type winStats struct {
-	mu        sync.Mutex
-	q         *pdhQuery
-	static    *staticInfo
-	staticAt  time.Time
-	loading   bool
-	gpus      []gpuAdapter
-	fl        string
-	nv        *nvml
-	netPrev   map[uint64][3]float64 // luid → rx, tx, 时间
-	adapters  []netAdapter
-	adaptAt   time.Time
-	host      string
-	started   bool
+	mu       sync.Mutex
+	q        *pdhQuery
+	static   *staticInfo
+	staticAt time.Time
+	loading  bool
+	gpus     []gpuAdapter
+	fl       string
+	nv       *nvml
+	netPrev  map[uint64][3]float64 // luid → rx, tx, 时间
+	adapters []netAdapter
+	adaptAt  time.Time
+	host     string
+	started  bool
 }
 
 func newWinStats() *winStats { return &winStats{netPrev: map[uint64][3]float64{}} }
@@ -772,7 +752,7 @@ func (s *winStats) collect(full bool) M {
 	var def *netAdapter
 	for i := range s.adapters {
 		a := &s.adapters[i]
-		if a.gateway != "" && (def == nil || a.metric < def.metric) {
+		if a.hasGateway && (def == nil || a.metric < def.metric) {
 			def = a
 		}
 	}
@@ -789,29 +769,11 @@ func (s *winStats) collect(full bool) M {
 			tps = math.Max(0, (float64(tx)-p[1])/(ts-p[2]))
 		}
 		s.netPrev[a.luid] = [3]float64{float64(rx), float64(tx), ts}
-		var ip4, ip6, mac any
-		if a.ipv4 != "" {
-			ip4 = a.ipv4
-		}
-		if a.ipv6 != "" {
-			ip6 = a.ipv6
-		}
-		if a.mac != "" {
-			mac = a.mac
-		}
-		ads = append(ads, M{"name": a.name, "description": a.desc, "kind": a.kind, "mediaType": a.media, "mac": mac, "linkSpeed": a.linkSpeed,
-			"isDefault": def == a, "ipv4": ip4, "ipv6": ip6, "bytesReceived": float64(rx), "bytesSent": float64(tx),
+		ads = append(ads, M{"name": a.name, "description": a.desc, "kind": a.kind, "mediaType": a.media, "linkSpeed": a.linkSpeed,
+			"isDefault": def == a, "bytesReceived": float64(rx), "bytesSent": float64(tx),
 			"recvBytesPerSec": r1(rps), "sentBytesPerSec": r1(tps), "wifi": nil})
 	}
-	var gw, gwDev any
-	dns := []any{}
-	if def != nil {
-		gw, gwDev = def.gateway, def.name
-		for _, d := range def.dns {
-			dns = append(dns, d)
-		}
-	}
-	out["network"] = M{"timestamp": now, "hostname": s.host, "gateway": gw, "gatewayDev": gwDev, "dns": dns, "adapters": ads}
+	out["network"] = M{"timestamp": now, "hostname": s.host, "adapters": ads}
 
 	if full {
 		out["disk"] = s.disks(now)

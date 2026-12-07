@@ -44,8 +44,9 @@ func startUI(a *Agent) (*UI, error) {
 	u := &UI{a: a, key: randKey(), port: ln.Addr().(*net.TCPAddr).Port, ln: ln}
 	a.mu.Lock()
 	a.st.UIPort, a.st.UIKey, a.st.Version = u.port, u.key, version
+	stCopy := a.st.clone()
 	a.mu.Unlock()
-	saveState(a.st)
+	saveState(stCopy)
 	srv := &http.Server{Handler: u, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	return u, nil

@@ -7,6 +7,7 @@
   let x2UserMoved = false;
   let x2MaxId = null;
   let x2Animating = false;
+  let x2LastSig = '';
 
   const x2Wins = [
     { id: 'now',    ti: 'ti-clock',     zh: '此刻状态',   ja: 'いまの活動',     route: 'now',    x: 24,  y: 44,  w: 376 },
@@ -280,9 +281,11 @@
           win.classList.remove('dragging');
           window.removeEventListener('pointermove', mv);
           window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
         };
         window.addEventListener('pointermove', mv);
         window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
       });
     });
 
@@ -404,6 +407,7 @@
   function resetAll() {
     if (x2MaxId) toggleFullscreen(x2MaxId);
     x2UserMoved = false;
+    x2LastSig = '';
     x2Wins.forEach((w, i) => {
       x2State[w.id] = { open: true, minimized: false, max: false };
       const win = document.getElementById('x2w-' + w.id);
@@ -420,7 +424,7 @@
     if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderOsPop(isZh(), resetAll);
   }
   function renderCcPop() {
-    if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderCcPop(isZh(), () => { if (x2MaxId) mountDetail(x2MaxId); paint(); renderCcPop(); });
+    if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderCcPop(isZh(), () => { x2LastSig = ''; if (x2MaxId) mountDetail(x2MaxId); paint(); renderCcPop(); });
   }
   function renderCalPop() {
     if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderCalPop(isZh(), () => { if (x2MaxId !== 'now') toggleFullscreen('now'); });
@@ -451,6 +455,19 @@
     const hrEl = document.getElementById('x2MbHr');
     if (hrEl) hrEl.textContent = (h && h.hr_live != null) ? `${h.hr_live} bpm` : '';
 
+    const sig = [
+      zh ? 'zh' : 'ja',
+      x2MaxId || '',
+      window.innerWidth,
+      d ? d.updated : '',
+      v ? `${v.now}|${v.stale}|${v.dur_text}` : '',
+      h ? `${h.hr_live}|${h.sleep_min}|${h.stress}|${h.spo2}` : '',
+      typeof hmState !== 'undefined' ? `${hmState.sysAt || 0}|${hmState.musicAt || 0}` : '',
+      typeof viState !== 'undefined' && viState.data ? (viState.data.updated || '') : '',
+      typeof upState !== 'undefined' ? (upState.at || 0) : '',
+    ].join('#');
+    if (sig === x2LastSig) return;
+    x2LastSig = sig;
     if (!x2UserMoved && !x2MaxId) layoutDefault();
     if (window.HL_X2_VIEWS) window.HL_X2_VIEWS.renderSummaries(x2MaxId, zh);
     if (!x2UserMoved && !x2MaxId) requestAnimationFrame(layoutDefault);
@@ -459,7 +476,7 @@
   window.HL_X2 = {
     paint,
     exitFullscreen: () => { if (x2MaxId) toggleFullscreen(x2MaxId); },
-    onResize: () => { if (!x2UserMoved && !x2MaxId) paint(); },
+    onResize: () => { x2LastSig = ''; if (!x2UserMoved && !x2MaxId) paint(); },
   };
 
   window.addEventListener('keydown', e => {

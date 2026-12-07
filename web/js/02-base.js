@@ -135,7 +135,10 @@ const NET = {
     Object.entries(params || {}).forEach(([k, v]) => { if (v != null && v !== '') body.set(k, v); });
     if (!this.proxy && this.cookie) body.set('cookie', this.cookie);
     body.set('timestamp', String(Date.now()));
-    const res = await fetch(this.proxy ? 'api/ne/' + String(path).replace(/^\//, '') : this.base + String(path).replace(/^\//, ''), {
+    const rel = String(path).replace(/^\//, '');
+    const u = this.proxy ? new URL('api/ne/' + rel, location.href) : new URL(rel, this.base);
+    if (this.bindKey) u.searchParams.set('bind_key', this.bindKey);
+    const res = await fetch(u.toString(), {
       method: 'POST', credentials: this.proxy ? 'same-origin' : 'omit',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
@@ -146,7 +149,9 @@ const NET = {
 
   async qr() {
     if (this.proxy) {
-      const r = await fetch('api/ne/qr', { credentials: 'same-origin' });
+      const u = new URL('api/ne/qr', location.href);
+      if (this.bindKey) u.searchParams.set('bind_key', this.bindKey);
+      const r = await fetch(u.toString(), { credentials: 'same-origin' });
       const d = await r.json();
       if (!d || !d.ok || !d.image) throw new Error((d && d.error) || 'qr');
       return { key: d.key, image: d.image };
@@ -169,7 +174,7 @@ const NET = {
   },
 
   async logout() {
-    try { await this.api('logout'); } catch (e) { /* 無視 */ }
+    try { await (this.proxy ? this.post('logout') : this.api('logout')); } catch (e) { /* 無視 */ }
     if (this.proxy) { this.session = null; await this.refreshSession(); }
     this.cookie = ''; this.profile = null;
   },

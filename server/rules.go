@@ -108,14 +108,21 @@ var (
 
 func statusPaths() []string { return []string{filepath.Join(dataDir, "status-texts.json")} }
 
+func statusTextsErr() string {
+	stMu.RLock()
+	defer stMu.RUnlock()
+	return stErr
+}
+
 // loadStatusTexts：内置一份 + data/status-texts.json 覆盖（后读的覆盖先读的）
 func loadStatusTexts() {
 	merged := statusTexts{Exact: map[string]any{}, Names: map[string]any{}}
+	loadErr := ""
 	apply := func(b []byte, name string) {
 		var d M
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &d); err != nil {
-			stErr = name + ": " + err.Error()
-			log.Printf("[status-texts] %s", stErr)
+			loadErr = name + ": " + err.Error()
+			log.Printf("[status-texts] %s", loadErr)
 			return
 		}
 		for k, v := range asM(d["exact"]) {
@@ -142,7 +149,7 @@ func loadStatusTexts() {
 		}
 	}
 	stMu.Lock()
-	stTexts, stMtime = merged, newest
+	stTexts, stMtime, stErr = merged, newest, loadErr
 	stMu.Unlock()
 }
 

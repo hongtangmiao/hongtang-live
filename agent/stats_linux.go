@@ -21,17 +21,17 @@ import (
 /* Linux 系统资源：/proc、/sys、statfs；NVIDIA 用 nvidia-smi，AMD 读 amdgpu 的 sysfs。格式和 Windows 版一样 */
 
 type linStats struct {
-	mu      sync.Mutex
-	prev    *cpuSnap
-	netPrev map[string][3]float64
-	host    string
-	osName  string
-	smi     string
-	static  bool
+	mu                         sync.Mutex
+	prev                       *cpuSnap
+	netPrev                    map[string][3]float64
+	host                       string
+	osName                     string
+	smi                        string
+	static                     bool
 	l1, l2, l3, cores, sockets int
-	baseGHz float64
-	virt    bool
-	cpuName string
+	baseGHz                    float64
+	virt                       bool
+	cpuName                    string
 }
 
 type cpuSnap struct {
@@ -88,7 +88,11 @@ func cacheKB(s string) int {
 	return n * mul
 }
 
-var rePrettyL = regexp.MustCompile(`(?m)^PRETTY_NAME="?([^"\n]+)"?`)
+var (
+	rePrettyL  = regexp.MustCompile(`(?m)^PRETTY_NAME="?([^"\n]+)"?`)
+	reMHzL     = regexp.MustCompile(`(?m)^cpu MHz\s*:\s*([\d.]+)`)
+	reMemLineL = regexp.MustCompile(`(?m)^([A-Za-z_]+):\s+(\d+)`)
+)
 
 func (s *linStats) loadStatic() {
 	if s.static {
@@ -193,7 +197,7 @@ func (s *linStats) collect(full bool) M {
 	}
 	s.prev = cur
 	var mhz []float64
-	for _, m := range regexp.MustCompile(`(?m)^cpu MHz\s*:\s*([\d.]+)`).FindAllStringSubmatch(readF("/proc/cpuinfo"), -1) {
+	for _, m := range reMHzL.FindAllStringSubmatch(readF("/proc/cpuinfo"), -1) {
 		v, _ := strconv.ParseFloat(m[1], 64)
 		mhz = append(mhz, v)
 	}
@@ -234,14 +238,12 @@ func (s *linStats) collect(full bool) M {
 		"logicalProcessorUsage": usage}
 
 	mi := readF("/proc/meminfo")
-	get := func(k string) float64 {
-		m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(k) + `:\s+(\d+)`).FindStringSubmatch(mi)
-		if m == nil {
-			return 0
-		}
-		v, _ := strconv.ParseFloat(m[1], 64)
-		return v * 1024
+	memVals := map[string]float64{}
+	for _, m := range reMemLineL.FindAllStringSubmatch(mi, -1) {
+		v, _ := strconv.ParseFloat(m[2], 64)
+		memVals[m[1]] = v * 1024
 	}
+	get := func(k string) float64 { return memVals[k] }
 	tot, avail := get("MemTotal"), get("MemAvailable")
 	swapT, swapF := get("SwapTotal"), get("SwapFree")
 	used := math.Max(0, tot-avail)
@@ -267,7 +269,7 @@ func (s *linStats) collect(full bool) M {
 				"build": "", "ubr": 0, "buildFull": kernel, "buildLab": "", "installationType": "Desktop", "architecture": arch,
 				"systemType": runtime.GOARCH, "experiencePack": "", "installDate": nil},
 			"update": M{"lastUpdate": nil, "historyTotal": 0, "historyTotalRaw": 0, "completedTotal": 0,
-				"counts": M{"feature": 0, "quality": 0, "driver": 0, "defender": 0, "other": 0, "store": 0},
+				"counts":  M{"feature": 0, "quality": 0, "driver": 0, "defender": 0, "other": 0, "store": 0},
 				"updates": []any{}, "eventHistory": []any{}, "hotfixes": []any{}}}
 	}
 	return out
@@ -284,14 +286,11 @@ var reVirtL = regexp.MustCompile(`^(lo|veth|br-|docker|virbr|tun|tap|wg|tailscal
 
 func (s *linStats) network(now int64) M {
 	ts := float64(now) / 1000
-	gwDev, gw := "", ""
+	gwDev := ""
 	for _, l := range strings.Split(readF("/proc/net/route"), "\n")[1:] {
 		f := strings.Fields(l)
 		if len(f) > 2 && f[1] == "00000000" {
 			gwDev = f[0]
-			if v, err := strconv.ParseUint(f[2], 16, 32); err == nil {
-				gw = strconv.Itoa(int(v&0xff)) + "." + strconv.Itoa(int(v>>8&0xff)) + "." + strconv.Itoa(int(v>>16&0xff)) + "." + strconv.Itoa(int(v>>24))
-			}
 			break
 		}
 	}
@@ -331,38 +330,11 @@ func (s *linStats) network(now int64) M {
 		if v, err := strconv.ParseFloat(strings.TrimSpace(readF("/sys/class/net/"+name+"/speed")), 64); err == nil && v > 0 {
 			speed = v * 1e6
 		}
-		var mac any
-		if m := strings.TrimSpace(readF("/sys/class/net/" + name + "/address")); m != "" {
-			mac = strings.ToUpper(strings.ReplaceAll(m, ":", "-"))
-		}
-		ads = append(ads, M{"name": name, "description": name, "kind": kind, "mediaType": media, "mac": mac, "linkSpeed": speed,
-			"isDefault": name == gwDev, "ipv4": ifaceIP(name, true), "ipv6": ifaceIP(name, false), "bytesReceived": rx, "bytesSent": tx,
+		ads = append(ads, M{"name": name, "description": name, "kind": kind, "mediaType": media, "linkSpeed": speed,
+			"isDefault": name == gwDev, "bytesReceived": rx, "bytesSent": tx,
 			"recvBytesPerSec": r1l(rps), "sentBytesPerSec": r1l(tps), "wifi": nil})
 	}
-	var gwA, gwD any
-	if gw != "" {
-		gwA, gwD = gw, gwDev
-	}
-	dns := []any{}
-	for _, l := range strings.Split(readF("/etc/resolv.conf"), "\n") {
-		if f := strings.Fields(l); len(f) == 2 && f[0] == "nameserver" {
-			dns = append(dns, f[1])
-		}
-	}
-	return M{"timestamp": now, "hostname": s.host, "gateway": gwA, "gatewayDev": gwD, "dns": dns, "adapters": ads}
-}
-
-func ifaceIP(name string, v4 bool) any {
-	ifc, err := netInterfaceByName(name)
-	if err != nil {
-		return nil
-	}
-	for _, a := range ifc {
-		if (a.To4() != nil) == v4 && a.IsGlobalUnicast() {
-			return a.String()
-		}
-	}
-	return nil
+	return M{"timestamp": now, "hostname": s.host, "adapters": ads}
 }
 
 var realFS = map[string]bool{"ext2": true, "ext3": true, "ext4": true, "btrfs": true, "xfs": true, "vfat": true, "exfat": true, "ntfs": true,
@@ -460,5 +432,5 @@ func (s *linStats) gpu(now int64) M {
 		"memory": M{"dedicatedUsed": ded, "dedicatedLimit": lim, "sharedUsed": gtt, "sharedLimit": gttT, "totalUsed": ded + gtt, "totalLimit": lim + gttT,
 			"usagePercent": pct, "dedicatedPercent": pct, "adapterRAM": 0},
 		"engines": []any{M{"type": "3D", "label": "3D", "usagePercent": busy}},
-		"driver": M{"version": nil, "date": nil, "dateMs": nil, "provider": "AMD", "vendorVersion": nil}, "directX": M{"version": nil, "featureLevel": nil}}
+		"driver":  M{"version": nil, "date": nil, "dateMs": nil, "provider": "AMD", "vendorVersion": nil}, "directX": M{"version": nil, "featureLevel": nil}}
 }

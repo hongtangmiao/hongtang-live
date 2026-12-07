@@ -241,14 +241,16 @@ func route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == "OPTIONS" {
-			origin := r.Header.Get("Origin")
-			if origin == "" {
-				origin = "*"
+			hdr := map[string]string{
+				"Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+				"Access-Control-Allow-Headers": "Content-Type",
 			}
-			send(w, 204, nil, map[string]string{
-				"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-				"Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Credentials": "true",
-			})
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+				hdr["Access-Control-Allow-Origin"] = origin
+				hdr["Access-Control-Allow-Credentials"] = "true"
+				hdr["Vary"] = "Origin"
+			}
+			send(w, 204, nil, hdr)
 			return
 		}
 		handleNE(w, r)

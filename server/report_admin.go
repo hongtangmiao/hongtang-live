@@ -109,18 +109,25 @@ func tailFile(path string, n int64) string {
 
 var reSafeHost = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
+const maxAWUnzip = 256 << 20
+
 // readAWBody：读 ActivityWatch 导出（可以 gzip），最大 64MB 压缩 / 256MB 解压
 func readAWBody(w http.ResponseWriter, r *http.Request) ([]byte, *ingestErr) {
 	var rd io.Reader = http.MaxBytesReader(w, r.Body, 64<<20)
-	if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+	isGzip := strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip")
+	if isGzip {
 		zr, err := gzip.NewReader(rd)
 		if err != nil {
 			return nil, &ingestErr{400, "gzip 解不开"}
 		}
-		rd = io.LimitReader(zr, 256<<20)
+		defer zr.Close()
+		rd = io.LimitReader(zr, maxAWUnzip+1)
 	}
 	b, err := io.ReadAll(rd)
 	if err != nil {
+		return nil, &ingestErr{413, "太大了"}
+	}
+	if isGzip && len(b) > maxAWUnzip {
 		return nil, &ingestErr{413, "太大了"}
 	}
 	return b, nil

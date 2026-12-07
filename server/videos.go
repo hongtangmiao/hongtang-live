@@ -480,14 +480,16 @@ func buildWall() M {
 var (
 	wallMu         sync.Mutex
 	wallAt         time.Time
+	wallForceAt    time.Time
 	wallData       M
 	wallRefreshing bool
 	wallBuildMu    sync.Mutex
 )
 
 const (
-	wallTTL   = 10 * time.Minute // 新鲜期
-	wallStale = 2 * time.Hour    // 过期兜底
+	wallTTL             = 10 * time.Minute // 新鲜期
+	wallStale           = 2 * time.Hour    // 过期兜底
+	wallRefreshCooldown = 30 * time.Second // 手动刷新冷却
 )
 
 func buildLocked() M {
@@ -507,6 +509,13 @@ func keepWall(d M) {
 func getWall(force bool) M {
 	wallMu.Lock()
 	age, data := time.Since(wallAt), wallData
+	if force {
+		if data != nil && time.Since(wallForceAt) < wallRefreshCooldown {
+			wallMu.Unlock()
+			return data
+		}
+		wallForceAt = time.Now()
+	}
 	if !force && data != nil && age < wallTTL {
 		wallMu.Unlock()
 		return data
@@ -540,7 +549,11 @@ func proxyJfImage(w http.ResponseWriter, itemID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", c.Jellyfin.URL+"/Items/"+url.PathEscape(itemID)+"/Images/Primary?maxWidth=300&quality=82", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Jellyfin.URL+"/Items/"+url.PathEscape(itemID)+"/Images/Primary?maxWidth=300&quality=82", nil)
+	if err != nil {
+		sendRaw(w, 502, "text/plain; charset=utf-8", []byte("upstream error"), "")
+		return
+	}
 	for k, v := range jfHdr() {
 		req.Header.Set(k, v)
 	}

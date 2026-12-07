@@ -26,6 +26,8 @@ const (
 	sessionTTL       = 30 * 24 * time.Hour
 	qrTTL            = 100 * time.Second
 	profileVerifyTTL = 6 * time.Hour
+	maxSessions      = 512
+	maxQRCache       = 256
 )
 
 type neSession struct {
@@ -172,10 +174,36 @@ func getSession(w http.ResponseWriter, r *http.Request, create bool) *neSession 
 		if !create {
 			return &neSession{ts: time.Now()}
 		}
+		if len(sessions) >= maxSessions {
+			now := time.Now()
+			var oldestK string
+			var oldestT time.Time
+			for k, v := range sessions {
+				c, _ := v.get()
+				if now.Sub(v.ts) > sessionTTL || (c == "" && now.Sub(v.ts) > time.Hour) {
+					delete(sessions, k)
+					continue
+				}
+				if oldestK == "" || v.ts.Before(oldestT) {
+					oldestK, oldestT = k, v.ts
+				}
+			}
+			if len(sessions) >= maxSessions && oldestK != "" {
+				delete(sessions, oldestK)
+			}
+		}
 		sid = randHex(16)
 		s = &neSession{ts: time.Now()}
 		sessions[sid] = s
-		w.Header().Add("Set-Cookie", "ne_sid="+sid+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+strconv.Itoa(int(sessionTTL/time.Second)))
+		http.SetCookie(w, &http.Cookie{
+			Name:     "ne_sid",
+			Value:    sid,
+			Path:     "/",
+			MaxAge:   int(sessionTTL / time.Second),
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   secureReq(r),
+		})
 	}
 	s.ts = time.Now()
 	return s
@@ -405,8 +433,21 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		s = sessionFor(w, r)
 	}
 
-	// 已经绑过账号时，只有管理员或带对 bind_key 才能重新绑定，避免被访客顶掉
-	if isLogin && ownerExists() && !isAdmin(r) {
+	if r.Method != "GET" && r.Method != "POST" {
+		writeJSON(w, 405, M{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if p == "logout" && r.Method != "POST" {
+		writeJSON(w, 405, M{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if r.Method == "POST" && !isLogin && p != "logout" {
+		writeJSON(w, 405, M{"ok": false, "error": "method not allowed"})
+		return
+	}
+
+	// 已经绑过账号时，只有管理员或带对 bind_key 才能重新绑定或拉取二维码，避免被访客顶掉或滥用上游
+	if (isLogin || p == "qr") && ownerExists() && !isAdmin(r) {
 		bk := conf().NetEase.BindKey
 		key := r.URL.Query().Get("bind_key")
 		if bk == "" || subtle.ConstantTimeCompare([]byte(key), []byte(bk)) != 1 {
@@ -493,6 +534,16 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		send(w, 200, []byte(snap.Text), map[string]string{"Content-Type": "application/json; charset=utf-8"})
 		return
 	default:
+		if s.owner {
+			if !nsKnown(p, params) {
+				writeJSON(w, 404, M{"ok": false, "error": "not available"})
+				return
+			}
+			if !nsAllowOwnerMiss() {
+				writeJSON(w, 429, M{"ok": false, "error": "rate limited"})
+				return
+			}
+		}
 		resp, err = upstream(p, qsMap(params), "", "")
 	}
 	if err != nil {
@@ -517,11 +568,16 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 			}
 			if prof == nil {
 				prof = fetchAccount(ck) // 上游偶尔慢，再补一次
+				if prof != nil {
+					newCookie = ck
+				}
 			}
-			s.set(newCookie, prof)
-			setOwner(newCookie, prof) // 登录一次 → 全站可见
-			nsKick()
-			dm["bound"] = true
+			if newCookie != "" {
+				s.set(newCookie, prof)
+				setOwner(newCookie, prof) // 登录一次 → 全站可见
+				nsKick()
+				dm["bound"] = true
+			}
 			dm["profile"] = prof
 			delete(dm, "cookie")
 		}
@@ -605,6 +661,23 @@ func handleNEQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	qrMu.Lock()
+	if len(qrCache) >= maxQRCache {
+		now := time.Now()
+		var oldestK string
+		var oldestT time.Time
+		for k, v := range qrCache {
+			if now.Sub(v.ts) >= qrTTL {
+				delete(qrCache, k)
+				continue
+			}
+			if oldestK == "" || v.ts.Before(oldestT) {
+				oldestK, oldestT = k, v.ts
+			}
+		}
+		if len(qrCache) >= maxQRCache && oldestK != "" {
+			delete(qrCache, oldestK)
+		}
+	}
 	qrCache[sid] = qrEntry{key: key, image: img, url: toStr(data["qrurl"]), ts: time.Now()}
 	qrMu.Unlock()
 	writeJSON(w, 200, M{"ok": true, "key": key, "image": img, "url": toStr(data["qrurl"])})

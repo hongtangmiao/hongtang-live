@@ -35,7 +35,11 @@ func icuSync() int {
 		"&newest=" + newest.Format("2006-01-02")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		dlLog("Intervals.icu 请求构造失败：" + err.Error())
+		return 0
+	}
 	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("API_KEY:"+key)))
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", browserUA)
@@ -100,6 +104,17 @@ func pruneHealthLive(keepDays int) {
 	_, _ = db.Exec("DELETE FROM health_metrics WHERE metric = 'heart_rate_live' AND ts < ?", cutoff)
 }
 
+func pruneViewers(keepHours int) {
+	db, err := dlWriter()
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().In(loc).Add(-time.Duration(keepHours) * time.Hour).Format("2006-01-02T15:04:05")
+	dlWriteMu.Lock()
+	defer dlWriteMu.Unlock()
+	_, _ = db.Exec("DELETE FROM viewers WHERE ts < ?", cutoff)
+}
+
 /* ---------------- 定时任务（scheduler_loop） ---------------- */
 
 var weekdayAbbr = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
@@ -156,6 +171,7 @@ func startScheduler() {
 					runLock.Unlock()
 					pruneLive(90)
 					pruneHealthLive(30)
+					pruneViewers(24)
 				} else if hm >= dailyTime && time.Since(inboxLast) > 10*time.Minute && hasPendingInbox() {
 					// 电脑过点才开机上传昨天的数据时，不用再干等 24 小时
 					inboxLast = time.Now()

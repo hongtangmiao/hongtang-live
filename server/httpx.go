@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 func send(w http.ResponseWriter, code int, body []byte, hdr map[string]string) {
@@ -26,17 +27,17 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	send(w, code, jsonBytes(v), map[string]string{"Content-Type": "application/json; charset=utf-8"})
 }
 
-// crossOrigin：带了 Origin 且和 Host 不一样就拒绝，免得被别的站点当免费代理
+// crossOrigin：带了 Origin 且非同源 http(s)（含 Origin: null 等异常值）一律拒绝
 func crossOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		return false
 	}
-	oh := ""
-	if u, err := url.Parse(origin); err == nil {
-		oh = u.Host
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+		return true
 	}
-	return oh != "" && oh != r.Host
+	return false
 }
 
 var errBodyTooLarge = errors.New("body too large")

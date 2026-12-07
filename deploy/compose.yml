@@ -9,6 +9,10 @@ services:
     image: ${HONGTANG_IMAGE:-ghcr.io/hongtangmiao/hongtang-live:latest}
     container_name: hongtang-live
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8090:8787"
     extra_hosts:

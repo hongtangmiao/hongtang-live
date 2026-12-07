@@ -352,6 +352,25 @@ func nsDerived(ofp, uid string) []nsReq {
 	return out
 }
 
+// nsAllowOwnerMiss：站点账号视角直接请求上游时的限流检查
+func nsAllowOwnerMiss() bool {
+	nsMu.Lock()
+	defer nsMu.Unlock()
+	now := time.Now()
+	keep := nsMissLog[:0]
+	for _, t := range nsMissLog {
+		if now.Sub(t) < nsMissWindow {
+			keep = append(keep, t)
+		}
+	}
+	nsMissLog = keep
+	if len(nsMissLog) >= nsMissBudget {
+		return false
+	}
+	nsMissLog = append(nsMissLog, now)
+	return true
+}
+
 // nsKnown：站点账号视角只允许读固定的参数组合，防止借号查别人的 uid / 歌单，或把随机参数塞进定时刷新
 func nsKnown(p string, params map[string]string) bool {
 	cookie, _ := getOwner()

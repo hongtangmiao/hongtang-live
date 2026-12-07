@@ -342,19 +342,15 @@ func buildDay(export M, cfg M, blocklist []string) *OM {
 		if isF && (prevBin < 0 || sl.bin-prevBin <= 1) {
 			curF += sl.sec
 		} else if isF {
+			longest = math.Max(longest, curF)
 			curF = sl.sec
 		} else {
 			longest = math.Max(longest, curF)
-			if curF > longest {
-				longest = curF
-			}
 			curF = 0.0
 		}
 		prevBin = sl.bin
 	}
-	if curF > longest {
-		longest = curF
-	}
+	longest = math.Max(longest, curF)
 
 	var spanIv []ival
 	for _, sg := range merged {

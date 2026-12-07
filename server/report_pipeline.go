@@ -44,6 +44,7 @@ func loadExport(path string) (M, []byte, error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		defer zr.Close()
 		b, err = io.ReadAll(io.LimitReader(zr, 512<<20))
 		if err != nil {
 			return nil, nil, err
@@ -375,7 +376,11 @@ func chatJSON(cfg M, system, user string) (*OM, error) {
 		body := NewOM("model", model, "messages", []any{NewOM("role", "system", "content", system), NewOM("role", "user", "content", user)},
 			"temperature", temp, "max_tokens", int64(tokens), "response_format", NewOM("type", "json_object"), "stream", false)
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		req, _ := http.NewRequestWithContext(ctx, "POST", base+"/chat/completions", strings.NewReader(pyDumps(body, -1)))
+		req, err := http.NewRequestWithContext(ctx, "POST", base+"/chat/completions", strings.NewReader(pyDumps(body, -1)))
+		if err != nil {
+			cancel()
+			return nil, err
+		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
 		resp, err := http.DefaultClient.Do(req)

@@ -242,6 +242,12 @@ func (a *Agent) snapshot() (*Config, Status) {
 	c := *a.cfg
 	c.Device.Scopes = append([]string(nil), a.cfg.Device.Scopes...)
 	s := a.status
+	if a.status.Results != nil {
+		s.Results = make(map[string]PartResult, len(a.status.Results))
+		for k, v := range a.status.Results {
+			s.Results[k] = v
+		}
+	}
 	return &c, s
 }
 
@@ -327,8 +333,9 @@ func (a *Agent) Pair(server, code, name string) error {
 	a.st.AWDone = map[string]string{} // 换了服务器，之前几天的数据也传过去
 	a.statsT = time.Time{}
 	a.refreshStatusLocked()
+	stCopy := a.st.clone()
 	a.mu.Unlock()
-	saveState(a.st)
+	saveState(stCopy)
 	logf("已配对：%s（%s，host=%s）→ %s", dev.Name, dev.Kind, dev.Host, server)
 	a.notify()
 	a.kickNow()
@@ -514,7 +521,9 @@ func (a *Agent) statsOnce() {
 	if !cfg.paired() || !cfg.Report.Stats || !cfg.hasScope("stats") || a.paused() {
 		return
 	}
+	a.mu.Lock()
 	full := a.statsT.IsZero() || a.now().Sub(a.statsT) > 10*time.Minute
+	a.mu.Unlock()
 	sec := a.plat.Stats(full)
 	if len(sec) == 0 {
 		return
@@ -601,8 +610,9 @@ func (a *Agent) uploadDay(c *Client, aw *AW, day time.Time, complete bool) error
 		if complete {
 			a.mu.Lock()
 			a.st.AWDone[key] = "empty"
+			stCopy := a.st.clone()
 			a.mu.Unlock()
-			saveState(a.st)
+			saveState(stCopy)
 		}
 		return nil
 	}
@@ -628,8 +638,9 @@ func (a *Agent) uploadDay(c *Client, aw *AW, day time.Time, complete bool) error
 	if complete {
 		a.st.AWDone[key] = a.now().Format(time.RFC3339)
 	}
+	stCopy := a.st.clone()
 	a.mu.Unlock()
-	saveState(a.st)
+	saveState(stCopy)
 	logf("已上传 %s 的 ActivityWatch（窗口 %d 条，%d KB）%s", key, counts["window"], len(raw)/1024, note)
 	a.notify()
 	return nil

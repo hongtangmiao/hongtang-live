@@ -13,8 +13,8 @@ import (
 	"syscall"
 )
 
-func attachConsole()          {}
-func consoleAttached() bool   { return true }
+func attachConsole()        {}
+func consoleAttached() bool { return true }
 
 func rawHostname() string {
 	h, _ := os.Hostname()
