@@ -324,6 +324,6 @@ func siteInfo() M {
 	return M{
 		"title": c.Site.Title, "domain": c.Site.Domain, "description": c.Site.Description,
 		"name": c.Profile.Name, "handle": c.Profile.Handle, "email": c.Profile.Email,
-		"links": c.Profile.Links, "ne_api": ne,
+		"links": c.Profile.Links, "ne_api": ne, "needs_setup": needsSetup(),
 	}
 }

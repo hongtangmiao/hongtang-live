@@ -2,6 +2,8 @@
 
 单容器 `hongtang-live` 同时提供个人状态页、管理后台（`/admin`）、设备上报接口（`/api/v1/*`）以及数字生活日报流水线。
 
+> 首次启动后打开首页会自动弹出新手配置引导；如需部署网易云音乐 API 代理请参考 [网易云音乐 API 部署教程](netease-api.md)。
+
 | 项目 | 说明 |
 |---|---|
 | 镜像 | 默认 `ghcr.io/hongtangmiao/hongtang-live:latest`（多架构 `linux/amd64` / `linux/arm64`，亦支持 Docker Hub）；本地构建可用 `docker build` 或 `deploy/build-image.sh`（打 `hongtang-live:1`） |

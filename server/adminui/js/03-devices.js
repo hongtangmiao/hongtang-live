@@ -102,7 +102,8 @@ function renderDevices(box, D) {
     } catch (e) { toast(e.message, true); }
   } });
 
-  box.replaceChildren(h('section', { class: 'win' },
+  if (typeof adminGuideCtx !== 'undefined') adminGuideCtx.devicesCount = (D.devices || []).length;
+  box.replaceChildren(h('section', { class: 'win', 'data-sec': 'devices' },
     h('h2', { text: '设备' }),
     h('p', { class: 'hint', text: '桌面托盘程序与 Android 客户端均在此完成配对。每台设备分配独立访问令牌，停用或删除不会影响其他设备。' }),
     D.apk_ready
@@ -132,6 +133,8 @@ async function loadSettings() {
 
 async function boot() {
   $('#logout').hidden = true;
+  if ($('#guideBtn')) $('#guideBtn').hidden = true;
+  if (typeof closeAdminGuide === 'function') closeAdminGuide();
   try {
     const s = await api('state');
     if (s.setup) return renderSetup();

@@ -6,8 +6,8 @@
 
 - **个人状态页 & 双 UI 前端（`web/`）**：原生 HTML / CSS / JS（无构建工具），桌面端默认 X2 macOS 工作台（支持自由切换回像素经典），移动端锁定像素 JRPG 窗口主题（`Fusion Pixel 12` 点阵字），支持中/日双语切换、首页概览、「此刻」、音乐、番剧墙、设备统计与账户页。
 - **「此刻」实时状态与健康数据**：展示当前活跃设备、正在使用的应用（经服务端隐私规则脱敏与分类）、正在听的音乐、设备电量以及 Intervals.icu 同步的健康指标。
-- **数字生活日报 / 周报**：接收电脑端每日导出的 ActivityWatch 数据，按隐私规则清洗聚合后调用 DeepSeek 生成 Markdown 日报/周报并自动入库、推送至 Telegram。
-- **影音与媒体集成**：支持网易云音乐（自建 API 代理同步）、Bangumi + Jellyfin 番剧墙。
+- **数字生活日报 / 周报**：接收电脑端每日导出的 ActivityWatch 数据，按隐私规则清洗聚合后调用 AI（支持 OpenAI 兼容 / DeepSeek 与 Gemini 原生接口，支持自定义人设提示词）生成 Markdown 日报/周报并自动入库、推送至 Telegram。
+- **影音与媒体集成**：支持网易云音乐（自建 API 代理同步，见 [docs/netease-api.md](docs/netease-api.md)）、Bangumi + Jellyfin 番剧墙与 Uptime Kuma 服务状态监控。
 - **多设备监控与配对（`/api/v1/*`）**：在后台生成一次性配对码 / 二维码（`hlpair://`），每设备独立 Bearer Token（服务端仅存 SHA-256 哈希）与细粒度权限（`activity` / `music` / `stats` / `health` / `battery` / `aw`）。
 - **内嵌管理后台（`/admin`）**：所有站点资料、隐私规则、第三方 API 密钥、设备配对与权限管理均在网页完成，配置持久化到 `data/config.json`（权限 `600`）。
 
@@ -21,10 +21,12 @@
 | `android/` | 安卓端 App（Java，`xyz.hongtang.live`：前台应用、媒体、电量、心率、`hlpair://` 配对） |
 | `deploy/` | `Dockerfile`、`compose.yml` 与镜像构建脚本 |
 | `tests/` | Playwright 端到端测试（`tests/e2e/`）与后台接口测试（`tests/admintest.py`） |
-| `docs/` | 部署说明（[docs/deployment.md](docs/deployment.md)）与设备接口文档（[docs/device-api.md](docs/device-api.md)） |
+| `docs/` | 网易云 API 部署（[docs/netease-api.md](docs/netease-api.md)）、部署运维（[docs/deployment.md](docs/deployment.md)）与设备接口（[docs/device-api.md](docs/device-api.md)） |
 | `.env.example` | 可选的首次启动环境变量模板 |
 
 ## 快速开始（Docker）
+
+首次部署启动后打开首页会自动弹出 **新手配置引导**；如需启用音乐页与封面补全，请配合 **[网易云 API 部署教程（docs/netease-api.md）](docs/netease-api.md)**。
 
 无需预先填写配置文件，首次启动后全部在 `/admin` 设置页完成配置（也可参考 `.env.example` 在仓库根目录放 `.env` 用于首次初始化）。
 
@@ -52,10 +54,10 @@
 
 ## 设备端采集
 
-- **电脑端（Windows / Linux）**：运行 `agent/build.sh` 编译 `hl-agent`（产物在 `agent/dist/`），在 `/admin` 的「设备 → 添加设备」生成配对码后即可配对。
-- **安卓端**：配置 `JAVA_HOME` / `ANDROID_HOME` 后使用 `android/build-apk.ps1` 构建 APK，通过配对链接或手动输入服务器地址与配对码完成绑定。
+- **电脑端（Windows / Linux）**：推荐直接从 GitHub Releases 下载最新版 `hl-agent`，也可运行 `agent/build.sh` 自行编译（产物在 `agent/dist/`）；在 `/admin` 的「设备 → 添加新设备」生成配对码后即可配对。
+- **安卓端**：推荐直接从 GitHub Releases 下载签名版 APK（或放入 `data/downloads/hongtang-live.apk` 通过 `/app/hongtang-live.apk` 下载），也可自行配置 `JAVA_HOME` / `ANDROID_HOME` 使用 `android/build-apk.ps1` 构建；打开 App 扫码配对即可完成绑定。
 
-详细协议见 [docs/device-api.md](docs/device-api.md)，部署与运维细节见 [docs/deployment.md](docs/deployment.md)。
+网易云 API 部署见 [docs/netease-api.md](docs/netease-api.md)，详细协议见 [docs/device-api.md](docs/device-api.md)，部署与运维细节见 [docs/deployment.md](docs/deployment.md)。
 
 ## 开发与测试
 

@@ -187,7 +187,7 @@ function buildActivitySections(cfg, st, v, f, chk) {
     h('div', { class: 'hint', style: 'margin-top:4px', text: '测试将使用当前已保存的 AI 接口、模型与提示词；若刚做过调整，请先点击页面底部「保存配置」。' }),
     testWrap);
 
-  const report = h('section', { class: 'win' },
+  const report = h('section', { class: 'win', 'data-sec': 'report' },
     h('h2', { text: '日报与定时任务' }),
     h('p', { class: 'hint', text: '每日定时汇总前一日 ActivityWatch 记录并调用 AI 生成日报，随后自动推送至 Telegram；支持在 OpenAI 兼容接口与 Gemini 原生接口之间切换。' }),
     h('div', { class: 'status' },
@@ -223,7 +223,7 @@ function buildActivitySections(cfg, st, v, f, chk) {
 
   /* 此刻与隐私规则 */
   const names = Object.entries(cfg.app_names || {}).map(([k, x]) => `${k} = ${x}`).join('\n');
-  const privacy = h('section', { class: 'win' },
+  const privacy = h('section', { class: 'win', 'data-sec': 'privacy' },
     h('h2', { text: '此刻与隐私规则' }),
     h('p', { class: 'hint', text: '配置「此刻」页与日报中的应用展示名称及隐私过滤规则。命中隐私规则的窗口不会记录标题。' }),
     h('div', { class: 'grid' },
@@ -241,7 +241,7 @@ function buildActivitySections(cfg, st, v, f, chk) {
         hint: '示例：[{"name": "写代码", "patterns": ["(?i)vscode|cursor"]}]。按顺序匹配，以首个命中规则为准，支持正则表达式。' })));
 
   /* 健康同步 */
-  const health = h('section', { class: 'win' },
+  const health = h('section', { class: 'win', 'data-sec': 'health' },
     h('h2', { text: '健康同步（Intervals.icu）' }),
     h('div', { class: 'grid' },
       h('div', { class: 'full' }, chk('启用 Intervals.icu 健康数据同步（睡眠、静息心率、HRV）', 'icu_on', g(cfg, 'health', 'icu', 'enabled'))),

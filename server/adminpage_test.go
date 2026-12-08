@@ -22,8 +22,8 @@ func TestAdminPageServesSplitJS(t *testing.T) {
 			scripts = append(scripts, s[:strings.Index(s, `"`)])
 		}
 	}
-	if len(scripts) != 4 {
-		t.Fatalf("admin.html 应该按顺序引用 4 个脚本，实际 %d 个：%v", len(scripts), scripts)
+	if len(scripts) != 5 {
+		t.Fatalf("admin.html 应该按顺序引用 5 个脚本，实际 %d 个：%v", len(scripts), scripts)
 	}
 	for _, p := range append([]string{"/admin"}, scripts...) {
 		code, ct, csp := get(p)

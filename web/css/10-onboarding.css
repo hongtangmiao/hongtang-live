@@ -1,0 +1,359 @@
+/* 10-onboarding.css — 首次部署新手引导弹窗（同时适配像素经典/移动端 与 X2 macOS 桌面模式） */
+
+.hl-ob-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 10, 24, 0.72);
+}
+
+.hl-ob-dialog {
+  width: 100%;
+  max-width: 620px;
+  max-height: min(86vh, 680px);
+  display: flex;
+  flex-direction: column;
+  background: var(--px-win, #14204a);
+  border: 2px solid var(--px-frame, #9ca8d2);
+  color: var(--px-line, #f4f4f0);
+  font-family: var(--font, "Fusion Pixel 12", sans-serif);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow: hidden;
+}
+
+.hl-ob-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--px-win-2, #1b2a5c);
+  border-bottom: 2px solid var(--px-track, #2a3870);
+}
+
+.hl-ob-title {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  color: var(--px-gold, #ffd23f);
+  letter-spacing: .06em;
+}
+.hl-ob-title::before { content: "■ "; color: var(--px-gold, #ffd23f); }
+
+.hl-ob-head-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hl-ob-mini-btn {
+  padding: 3px 9px;
+  border: 2px solid var(--px-frame, #9ca8d2);
+  background: transparent;
+  color: var(--px-dim, #b9c2e0);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.hl-ob-mini-btn:hover {
+  border-color: var(--px-gold, #ffd23f);
+  color: var(--px-gold, #ffd23f);
+}
+
+.hl-ob-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 2px solid var(--px-track, #2a3870);
+  background: var(--px-bg, #0c1533);
+}
+
+.hl-ob-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 6px;
+  border: 2px solid var(--px-track, #2a3870);
+  background: var(--px-win, #14204a);
+  color: var(--px-mute, #7c86b0);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hl-ob-tab:hover {
+  border-color: var(--px-frame, #9ca8d2);
+  color: var(--px-line, #f4f4f0);
+}
+.hl-ob-tab.is-on {
+  border-color: var(--px-gold, #ffd23f);
+  background: var(--px-gold, #ffd23f);
+  color: var(--px-bg, #0c1533);
+}
+
+.hl-ob-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hl-ob-h3 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--px-line, #f4f4f0);
+}
+.hl-ob-h3::before { content: "▶ "; color: var(--px-gold, #ffd23f); }
+
+.hl-ob-lead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--px-dim, #b9c2e0);
+}
+
+.hl-ob-cmd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--px-bg, #0c1533);
+  border: 2px solid var(--px-track, #2a3870);
+}
+.hl-ob-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  font-family: var(--mono, ui-monospace, Consolas, monospace);
+  font-size: 13px;
+  color: var(--px-gold, #ffd23f);
+  white-space: nowrap;
+}
+
+.hl-ob-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.hl-ob-card {
+  padding: 10px 12px;
+  background: var(--px-win-2, #1b2a5c);
+  border: 2px solid var(--px-track, #2a3870);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hl-ob-card.is-full { grid-column: 1 / -1; }
+.hl-ob-card-t {
+  font-size: 13px;
+  color: var(--px-gold, #ffd23f);
+}
+.hl-ob-card-d {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--px-dim, #b9c2e0);
+}
+
+.hl-ob-note {
+  padding: 9px 12px;
+  background: var(--px-bg, #0c1533);
+  border-left: 3px solid var(--px-gold, #ffd23f);
+  font-size: 12px;
+  color: var(--px-dim, #b9c2e0);
+}
+
+.hl-ob-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--px-win-2, #1b2a5c);
+  border-top: 2px solid var(--px-track, #2a3870);
+}
+
+.hl-ob-foot-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hl-ob-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 14px;
+  border: 2px solid var(--px-frame, #9ca8d2);
+  background: var(--px-win, #14204a);
+  color: var(--px-line, #f4f4f0);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hl-ob-btn:hover {
+  border-color: var(--px-gold, #ffd23f);
+  color: var(--px-gold, #ffd23f);
+}
+.hl-ob-btn.is-primary {
+  background: var(--px-gold, #ffd23f);
+  border-color: var(--px-gold, #ffd23f);
+  color: var(--px-bg, #0c1533);
+}
+.hl-ob-btn.is-primary:hover {
+  filter: brightness(1.08);
+  color: var(--px-bg, #0c1533);
+}
+.hl-ob-btn:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+/* 关闭弹窗后仅在未初始化状态保留的右下角小入口 */
+.hl-ob-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 210;
+  padding: 7px 13px;
+  border: 2px solid var(--px-gold, #ffd23f);
+  background: var(--px-win, #14204a);
+  color: var(--px-gold, #ffd23f);
+  font-family: var(--font, "Fusion Pixel 12", sans-serif);
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.hl-ob-fab:hover {
+  background: var(--px-gold, #ffd23f);
+  color: var(--px-bg, #0c1533);
+}
+
+@media (max-width: 640px) {
+  .hl-ob-mask { padding: 10px; }
+  .hl-ob-tabs { grid-template-columns: repeat(2, 1fr); }
+  .hl-ob-cards { grid-template-columns: 1fr; }
+  .hl-ob-fab { bottom: 68px; right: 12px; }
+}
+
+/* =========================================================
+   X2 macOS 桌面模式适配（暗色 & 亮色自动跟随 --os-* 变量）
+   ========================================================= */
+html[data-theme][data-ui="x2"] .hl-ob-mask {
+  background: rgba(8, 10, 16, 0.48) !important;
+  backdrop-filter: blur(8px);
+}
+html[data-theme][data-ui="x2"] .hl-ob-dialog {
+  background: var(--os-win) !important;
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid var(--os-stroke) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.42) !important;
+  color: var(--os-ink) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-head {
+  background: var(--os-title) !important;
+  border-bottom: 1px solid var(--os-stroke) !important;
+  padding: 13px 18px;
+}
+html[data-theme][data-ui="x2"] .hl-ob-title {
+  color: var(--os-ink) !important;
+  letter-spacing: 0;
+  font-weight: 600 !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-title::before { content: ""; }
+html[data-theme][data-ui="x2"] .hl-ob-h3 {
+  color: var(--os-ink) !important;
+  font-weight: 600 !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-h3::before { content: ""; }
+html[data-theme][data-ui="x2"] .hl-ob-tabs {
+  background: transparent !important;
+  border-bottom: 1px solid var(--os-stroke) !important;
+  padding: 10px 18px;
+}
+html[data-theme][data-ui="x2"] .hl-ob-tab {
+  background: var(--os-in) !important;
+  border: 1px solid var(--os-stroke) !important;
+  border-radius: 9px !important;
+  color: var(--os-muted) !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-tab.is-on {
+  background: var(--os-ink) !important;
+  border-color: var(--os-ink) !important;
+  color: #14171e !important;
+}
+html[data-theme][data-ui="x2"][data-x2-tone="light"] .hl-ob-tab.is-on {
+  color: #f5f5f7 !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-lead,
+html[data-theme][data-ui="x2"] .hl-ob-card-d,
+html[data-theme][data-ui="x2"] .hl-ob-note {
+  color: var(--os-muted) !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-cmd,
+html[data-theme][data-ui="x2"] .hl-ob-card,
+html[data-theme][data-ui="x2"] .hl-ob-note {
+  background: var(--os-in) !important;
+  border: 1px solid var(--os-stroke) !important;
+  border-radius: 11px !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-note {
+  border-left: 3px solid var(--os-green) !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-cmd code {
+  color: var(--os-ink) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-card-t {
+  color: var(--os-ink) !important;
+  font-weight: 600 !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-foot {
+  background: var(--os-title) !important;
+  border-top: 1px solid var(--os-stroke) !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-btn,
+html[data-theme][data-ui="x2"] .hl-ob-mini-btn {
+  background: var(--os-in) !important;
+  border: 1px solid var(--os-stroke) !important;
+  border-radius: 9px !important;
+  color: var(--os-ink) !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-btn.is-primary {
+  background: var(--os-ink) !important;
+  border-color: var(--os-ink) !important;
+  color: #14171e !important;
+}
+html[data-theme][data-ui="x2"][data-x2-tone="light"] .hl-ob-btn.is-primary {
+  color: #f5f5f7 !important;
+}
+html[data-theme][data-ui="x2"] .hl-ob-fab {
+  bottom: 84px;
+  right: 20px;
+  background: var(--os-win) !important;
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--os-stroke) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+  color: var(--os-ink) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif !important;
+}

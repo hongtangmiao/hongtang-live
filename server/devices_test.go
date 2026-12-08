@@ -372,6 +372,17 @@ func TestLiveHostAndOldPaths(t *testing.T) {
 	if strings.Contains(string(renderIndexFor([]byte("<!--HL_SITE-->"), "example.com")), "HL_DEFAULT_ROUTE") {
 		t.Error("主域名不改默认页")
 	}
+	// 未设管理员密码时首页注入 needs_setup:true，设完密码后变为 false
+	if !strings.Contains(idx, `"needs_setup":true`) {
+		t.Errorf("未初始化时首页应注入 needs_setup:true: %s", idx)
+	}
+	c := cloneConfig(conf())
+	c.Admin.PasswordHash = "pbkdf2_sha256$1000$aa$bb"
+	setConfig(c)
+	idxAfter := string(renderIndex([]byte("<!--HL_SITE-->")))
+	if !strings.Contains(idxAfter, `"needs_setup":false`) {
+		t.Errorf("已初始化时首页应注入 needs_setup:false: %s", idxAfter)
+	}
 	code, _ := call(t, "GET", "/healthz", "", nil, nil)
 	eq(t, "/healthz", code, 200)
 }

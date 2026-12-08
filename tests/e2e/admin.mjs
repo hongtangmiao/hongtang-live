@@ -41,8 +41,10 @@ await page.waitForTimeout(1500);
 const scripts = await page.evaluate(() => [...document.scripts].map(s => s.getAttribute('src')).filter(Boolean));
 console.log('页面加载的脚本：', scripts.join(' '));
 
+let didSetup = false;
 if (await page.locator('#code').count()) {
   step = '首次设置';
+  didSetup = true;
   if (!CODE) fails.push('[首次设置] 页面要设置码，但没给 ADMIN_CODE');
   await shot('setup', false);
   await page.fill('#code', CODE);
@@ -59,6 +61,21 @@ console.log(`走的是：${step}`);
 
 step = '设置页';
 await page.waitForTimeout(SETTLE_MS);
+if (didSetup) {
+  step = '设置页首次新手引导弹窗';
+  const gVisible = await page.locator('#adminGuideModal').isVisible().catch(() => false);
+  if (!gVisible) fails.push('[设置页] 完成首次初始化后未自动弹出 #adminGuideModal 新手引导');
+  else {
+    await shot('guide', false);
+    await page.locator('#adminGuideModal .g-tab').nth(1).click();
+    await page.waitForTimeout(200);
+    await page.locator('#adminGuideModal .g-foot button').first().click();
+    await page.waitForTimeout(200);
+    if (await page.locator('#adminGuideModal').isVisible().catch(() => false))
+      fails.push('[设置页] 点击跳过引导后 #adminGuideModal 未关闭');
+  }
+  step = '设置页';
+}
 const info = await page.evaluate(() => {
   const app = document.getElementById('app');
   const q = s => app.querySelectorAll(s).length;
@@ -66,6 +83,7 @@ const info = await page.evaluate(() => {
     h2: [...app.querySelectorAll('h2')].map(x => x.textContent.trim()),
     counts: { input: q('input'), select: q('select'), textarea: q('textarea'), button: q('button'), h2: q('h2') },
     logoutVisible: !document.getElementById('logout').hidden,
+    guideBtnVisible: !document.getElementById('guideBtn').hidden,
   };
 });
 const total = Object.values(info.counts).reduce((a, b) => a + b, 0);
@@ -73,6 +91,7 @@ console.log('段落标题：', info.h2.join(' | '));
 console.log(`UI_COUNTS: ${JSON.stringify(info.counts)} 合计 ${total}`);
 for (const t of MUST_H2) if (!info.h2.includes(t)) fails.push(`[设置页] 缺了「${t}」这一段`);
 if (!info.logoutVisible) fails.push('[设置页] 没显示「退出登录」，可能没登录成功');
+if (!info.guideBtnVisible) fails.push('[设置页] 顶栏未显示「新手引导」按钮');
 if (process.env.EXPECT_UI && Number(process.env.EXPECT_UI) !== total)
   fails.push(`[设置页] 控件总数 ${total}，应该是 ${process.env.EXPECT_UI}（少加载了哪个脚本？）`);
 await shot('settings');

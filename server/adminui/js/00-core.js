@@ -82,6 +82,7 @@ function renderSetup() {
     btn.disabled = true;
     try {
       await api('setup', { code: code.value, password: pw.value, title: title.value, name: name.value });
+      try { sessionStorage.setItem('hl_admin_guide', '1'); } catch (e) { /* ignore */ }
       toast('初始化设置已完成');
       boot();
     } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }

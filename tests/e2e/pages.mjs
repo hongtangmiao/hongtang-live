@@ -56,6 +56,23 @@ async function viewNotEmpty(name) {
 step = '打开首页（桌面默认 X2）';
 await page.goto(`${BASE}/?lang=ja#home`, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(SETTLE_MS);
+const needsSetup = await page.evaluate(() => Boolean(window.HL_SITE && window.HL_SITE.needs_setup));
+if (needsSetup) {
+  step = '首次部署新手引导弹窗（桌面 X2）';
+  const obVisible = await page.locator('#hlGuideModal').isVisible().catch(() => false);
+  if (!obVisible) fails.push('[onboarding] 未初始化站点打开首页时未自动弹出 #hlGuideModal');
+  else {
+    await shot('x2-onboarding');
+    await page.locator('#hlGuideModal .hl-ob-tab').nth(1).click();
+    await page.waitForTimeout(200);
+    await page.locator('#hlGuideModal [data-ob-later="1"]').click();
+    await page.waitForTimeout(250);
+    if (await page.locator('#hlGuideModal').isVisible().catch(() => false))
+      fails.push('[onboarding] 点击稍后配置后 #hlGuideModal 未关闭');
+    if (!(await page.locator('#hlGuideFab').isVisible().catch(() => false)))
+      fails.push('[onboarding] 关闭引导后未显示右下角 #hlGuideFab 重开入口');
+  }
+}
 const x2Len = await page.evaluate(() => (document.getElementById('x2Root')?.innerText || '').trim().length);
 if (x2Len === 0) fails.push('[x2] 桌面默认 X2 视图 #x2Root 是空的');
 await shot('x2-desktop');
@@ -206,6 +223,12 @@ watch(page);
 step = '手机：打开首页';
 await page.goto(`${BASE}/?lang=ja#home`, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(SETTLE_MS);
+if (await page.locator('#hlGuideModal').isVisible().catch(() => false)) {
+  step = '手机：首次部署新手引导弹窗';
+  await shot('m-onboarding');
+  await page.locator('#hlGuideModal [data-ob-later="1"]').click();
+  await page.waitForTimeout(250);
+}
 for (const r of ['home', 'music', 'now', 'stats']) {
   step = `手机 ${r}`;
   await page.evaluate(id => { location.hash = id; }, r);

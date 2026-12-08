@@ -3,6 +3,11 @@
 function renderSettings(cfg, st) {
   $('#head').textContent = '设置';
   $('#logout').hidden = false;
+  const gBtn = $('#guideBtn');
+  if (gBtn) {
+    gBtn.hidden = false;
+    gBtn.onclick = () => openAdminGuide(cfg, st, 0);
+  }
   for (const k of Object.keys(secrets)) delete secrets[k];
   const set = cfg.secrets_set || {};
   const v = {};                       // id -> input
@@ -21,7 +26,7 @@ function renderSettings(cfg, st) {
     avatarFile.value = '';
   });
   const links = h('div', { class: 'list' }, (cfg.profile.links || []).map(linkRow));
-  const site = h('section', { class: 'win' },
+  const site = h('section', { class: 'win', 'data-sec': 'site' },
     h('h2', { text: '站点与个人资料' }),
     h('p', { class: 'hint', text: '配置首页、账户页、「此刻」页、日报标题及浏览器标题展示的基础信息。' }),
     h('div', { class: 'grid' },
@@ -51,7 +56,7 @@ function renderSettings(cfg, st) {
     h('br'),
     `本地快照 ${ne.entries || 0} 项 · 最近成功同步 ${fmtTime(ne.lastOk)} · 本轮更新 ${ne.refreshed || 0} 项、失败 ${ne.failed || 0} 项`,
     ne.note ? [h('br'), h('span', { class: 'bad', text: ne.note })] : null);
-  const netease = h('section', { class: 'win' },
+  const netease = h('section', { class: 'win', 'data-sec': 'netease' },
     h('h2', { text: '网易云音乐' }),
     h('p', { class: 'hint', text: '访客访问音乐页时仅读取服务端本地快照，不会直接请求网易云接口；同时用于为「正在听」补全封面与曲目链接。' }),
     neStatus,
@@ -75,7 +80,7 @@ function renderSettings(cfg, st) {
   const srcLine = (name, s, ready) => !ready ? h('span', { class: 'muted', text: `${name}：未配置` })
     : !s ? h('span', { text: `${name}：已配置（尚未同步）` })
     : s.ok ? h('span', { class: 'ok', text: `${name}：正常，共 ${s.count} 部` }) : h('span', { class: 'bad', text: `${name}：同步失败` });
-  const anime = h('section', { class: 'win' },
+  const anime = h('section', { class: 'win', 'data-sec': 'anime' },
     h('h2', { text: '番剧墙' }),
     h('p', { class: 'hint', text: '同时配置 Bangumi 与 Jellyfin 时将自动按条目合并去重。' }),
     h('div', { class: 'status' }, srcLine('Bangumi', an.bgm, st.anime && st.anime.bgmReady), ' · ',
@@ -95,7 +100,7 @@ function renderSettings(cfg, st) {
     : upSt.error ? h('span', { class: 'bad', text: '同步失败：' + upSt.error })
     : upSum ? h('span', { class: upSum.down > 0 ? 'bad' : 'ok', text: `正常，${upSum.up || 0}/${upSum.total || 0} 项在线` })
     : h('span', { text: '已配置（尚未同步）' });
-  const uptime = h('section', { class: 'win' },
+  const uptime = h('section', { class: 'win', 'data-sec': 'uptime' },
     h('h2', { text: '服务状态（Uptime Kuma）' }),
     h('p', { class: 'hint', text: '若与本服务位于同一宿主机或 Docker 网络中，建议填写内网地址（如 http://uptime-kuma:3001），以避免经由外部防火墙拦截。' }),
     h('div', { class: 'status' }, 'Uptime Kuma：', upLine),
@@ -109,7 +114,7 @@ function renderSettings(cfg, st) {
   const pcLine = st.pc && st.pc.last
     ? h('span', { class: st.pc.online ? 'ok' : 'bad', text: (st.pc.online ? '在线' : '离线') + ' · 最近上报 ' + fmtTime(st.pc.last) })
     : h('span', { class: 'muted', text: '尚未收到上报数据' });
-  const stats = h('section', { class: 'win' },
+  const stats = h('section', { class: 'win', 'data-sec': 'stats' },
     h('h2', { text: '系统资源' }),
     h('p', { class: 'hint', text: '配置系统状态页展示的两台主机：个人电脑（由客户端定时上报）与当前运行本服务的宿主机。' }),
     h('div', { class: 'status' }, 'PC 状态：', pcLine),
@@ -128,7 +133,7 @@ function renderSettings(cfg, st) {
   const [fOld, pOld] = field('原密码', { type: 'password', autocomplete: 'current-password' });
   const [fNew, pNew] = field('新密码（不少于 8 位）', { type: 'password', autocomplete: 'new-password' });
   const [fNew2, pNew2] = field('确认新密码', { type: 'password', autocomplete: 'new-password' });
-  const security = h('section', { class: 'win' },
+  const security = h('section', { class: 'win', 'data-sec': 'security' },
     h('h2', { text: '管理员密码' }),
     h('p', { class: 'hint', text: '修改密码后，其他设备已登录的管理员会话将全部失效。' }),
     h('div', { class: 'grid' }, fOld, h('div'), fNew, fNew2),
@@ -184,4 +189,5 @@ function renderSettings(cfg, st) {
   const devBox = h('div', {}, h('p', { class: 'muted', text: '正在加载设备列表…' }));
   app.replaceChildren(devBox, forms, security, bar);
   loadDevices(devBox);
+  if (typeof maybeShowAdminGuide === 'function') maybeShowAdminGuide(cfg, st);
 }
