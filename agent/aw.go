@@ -260,3 +260,24 @@ func (a *AW) LatestWindow() (string, string, bool) {
 	title, _ := d["title"].(string)
 	return app, title, app != ""
 }
+
+// shouldUploadToday：平时每 60 分钟增量同步一次当天快照（避免提前关机导致次日日报延迟），23:50 后再补传一次
+func shouldUploadToday(now, lastAt time.Time, lastKey string) bool {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	key := today.Format("2006-01-02")
+	if lastKey != key || lastAt.IsZero() {
+		return true
+	}
+	if now.Hour() == 23 && now.Minute() >= 50 && lastAt.Before(today.Add(23*time.Hour+50*time.Minute)) {
+		return true
+	}
+	return now.Sub(lastAt) >= 60*time.Minute
+}
+
+// awNextWait：零点前后缩短轮询间隔，确保昨天完整数据在 00:10 生成日报前尽快送达
+func awNextWait(now time.Time) time.Duration {
+	if (now.Hour() == 0 && now.Minute() < 15) || (now.Hour() == 23 && now.Minute() >= 50) {
+		return 2 * time.Minute
+	}
+	return 5 * time.Minute
+}

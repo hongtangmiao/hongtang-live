@@ -70,27 +70,27 @@ function fmtTime(iso) {
 
 /* ---------------- 首次设置 ---------------- */
 function renderSetup() {
-  $('#head').textContent = '首次设置';
-  const [fCode, code] = field('设置码', { id: 'code', placeholder: 'XXXX-XXXX', hint: '在服务器日志里：docker logs <容器名> | grep 设置码' });
-  const [fPw, pw] = field('管理员密码（至少 8 位）', { id: 'pw', type: 'password', autocomplete: 'new-password' });
-  const [fPw2, pw2] = field('再输一次', { id: 'pw2', type: 'password', autocomplete: 'new-password' });
-  const [fTitle, title] = field('站点名字（可以之后再改）', { id: 'title', placeholder: '比如：红糖似了吗？' });
-  const [fName, name] = field('你的名字（显示在首页）', { id: 'name' });
-  const btn = h('button', { class: 'primary', text: '完成设置' });
+  $('#head').textContent = '初始化设置';
+  const [fCode, code] = field('初始设置码', { id: 'code', placeholder: 'XXXX-XXXX', hint: '请查看服务端启动日志获取：docker logs <容器名> | grep 设置码' });
+  const [fPw, pw] = field('管理员密码（不少于 8 位）', { id: 'pw', type: 'password', autocomplete: 'new-password' });
+  const [fPw2, pw2] = field('确认密码', { id: 'pw2', type: 'password', autocomplete: 'new-password' });
+  const [fTitle, title] = field('站点名称（后续可修改）', { id: 'title', placeholder: '例如：个人状态页' });
+  const [fName, name] = field('展示名称（显示于首页）', { id: 'name' });
+  const btn = h('button', { class: 'primary', text: '完成初始化' });
   const go = async () => {
-    if (pw.value !== pw2.value) return toast('两次密码不一样', true);
+    if (pw.value !== pw2.value) return toast('两次输入的密码不一致', true);
     btn.disabled = true;
     try {
       await api('setup', { code: code.value, password: pw.value, title: title.value, name: name.value });
-      toast('设置好了');
+      toast('初始化设置已完成');
       boot();
     } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
   };
   btn.addEventListener('click', go);
   [code, pw, pw2, title, name].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
   app.replaceChildren(h('div', { class: 'center' }, h('section', { class: 'win' },
-    h('h2', { text: '欢迎' }),
-    h('p', { class: 'hint', text: '第一次打开：先设一个管理员密码。设置码只在服务器日志里出现，确保只有你能完成这一步。' }),
+    h('h2', { text: '初始化向导' }),
+    h('p', { class: 'hint', text: '首次使用请先配置管理员密码。初始设置码仅在服务端启动日志中输出，用于确认管理员身份。' }),
     h('div', { class: 'list' }, fCode, fPw, fPw2, fTitle, fName, h('div', { class: 'row' }, btn)))));
   code.focus();
 }
@@ -118,11 +118,11 @@ const secrets = {};   // name -> { input, clear }
 
 function secretField(label, name, set, hint) {
   const input = h('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false',
-    placeholder: set ? '已保存，留空不改' : '未设置' });
+    placeholder: set ? '已配置，留空保持不变' : '未配置' });
   const clear = set ? h('input', { type: 'checkbox' }) : null;
   secrets[name] = { input, clear };
   return h('div', {}, h('label', { text: label }), input,
-    clear ? h('label', { class: 'chk' }, clear, '清空这一项') : null,
+    clear ? h('label', { class: 'chk' }, clear, '清除此项密钥') : null,
     hint ? h('div', { class: 'hint', text: hint }) : null);
 }
 
@@ -130,9 +130,9 @@ function linkRow(l = {}) {
   const row = h('div', { class: 'item link' });
   const [a] = field('标题', { value: l.title });
   const [b] = field('副标题', { value: l.sub });
-  const [c] = field('地址', { value: l.url, placeholder: 'https:// 或 mailto:' });
+  const [c] = field('链接地址', { value: l.url, placeholder: 'https:// 或 mailto:' });
   const av = h('input', { type: 'checkbox', checked: !!l.avatar });
-  row.append(a, b, c, h('label', { class: 'chk', title: '用自己的头像当图标' }, av, '头像'),
+  row.append(a, b, c, h('label', { class: 'chk', title: '使用站点头像作为图标' }, av, '头像'),
     h('button', { class: 'small danger', text: '删除', onclick: () => row.remove() }));
   row._get = () => ({ title: a.querySelector('input').value, sub: b.querySelector('input').value,
     url: c.querySelector('input').value, avatar: av.checked });
@@ -141,8 +141,8 @@ function linkRow(l = {}) {
 
 function diskRow(d = {}) {
   const row = h('div', { class: 'item disk' });
-  const [a] = field('显示名', { value: d.label, placeholder: '/vol1' });
-  const [b] = field('容器里的路径', { value: d.path, placeholder: '/host/vol1' });
+  const [a] = field('显示名称', { value: d.label, placeholder: '/vol1' });
+  const [b] = field('容器内挂载路径', { value: d.path, placeholder: '/host/vol1' });
   row.append(a, b, h('button', { class: 'small danger', text: '删除', onclick: () => row.remove() }));
   row._get = () => ({ label: a.querySelector('input').value, path: b.querySelector('input').value });
   return row;

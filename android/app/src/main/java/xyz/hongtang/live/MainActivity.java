@@ -1,24 +1,17 @@
 package xyz.hongtang.live;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -40,6 +33,7 @@ import java.util.Calendar;
 public class MainActivity extends Activity {
     private static final int BG = 0xFF0C1533, WIN = 0xFF14204A, LINE = 0xFFF4F4F0, GOLD = 0xFFFFD23F, DIM = 0xFFB9C2E0,
             MUTE = 0xFF7C86B0, RED = 0xFFFF7A6B, GREEN = 0xFF8CE99A;
+    private static final int REQ_QR = 201;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout root;
@@ -76,6 +70,24 @@ public class MainActivity extends Activity {
         if (i == null || i.getData() == null) return;
         String[] p = Api.parsePairLink(i.getData().toString());
         if (p != null) pendingLink = p;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_QR && res == RESULT_OK && data != null) {
+            String[] p = Api.parsePairLink(data.getStringExtra(QrScanActivity.EXTRA_LINK));
+            if (p != null) {
+                pendingLink = p;
+                keepServer = p[0];
+                keepCode = p[1];
+                build();
+            }
+        }
+    }
+
+    private void startQrScan() {
+        startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
     }
 
     /* ---------------- 小工具 ---------------- */
@@ -165,7 +177,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) c.setButtonTintList(android.content.res.ColorStateList.valueOf(GOLD));
         c.setOnCheckedChangeListener((v, on) -> {
             Prefs.set(this, key, on);
-            if ("hr".equals(key) && on) askBle();
+            if ("hr".equals(key) && on) DevicePerms.askBle(this);
             AgentService.kick(this);
         });
         parent.addView(c);
@@ -215,7 +227,7 @@ public class MainActivity extends Activity {
             TextView w = text("要把这台手机配对到\n" + pendingLink[0] + "\n吗？确认是你自己的网站再点「配对」。", GOLD, 14);
             c.addView(w);
         } else {
-            c.addView(text("在网站的设置页 →「设备」→「添加设备」生成配对码。用手机打开那个页面的话，直接点页面上的配对链接就行。", MUTE, 13));
+            c.addView(text("在网站设置页 →「设备」→「生成配对码」后，可直接扫码配对、点击配对链接或手动输入配对码。", MUTE, 13));
         }
         String sv0 = pendingLink != null ? pendingLink[0] : keepServer != null ? keepServer : Prefs.sp(this).getString("last_server", "https://");
         eServer = field(c, "服务器地址", sv0, "https://example.com");
@@ -225,7 +237,9 @@ public class MainActivity extends Activity {
         eName = field(c, "这台手机在网站上叫什么", keepName != null ? keepName : "", Build.MODEL);
         LinearLayout r = row(c);
         button(r, "配对", true, x -> doPair());
-        button(r, "粘贴配对链接", false, x -> {
+        button(r, "扫二维码配对", false, x -> startQrScan());
+        LinearLayout r2 = row(c);
+        button(r2, "粘贴配对链接", false, x -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             ClipData cd = cm == null ? null : cm.getPrimaryClip();
             String s = cd != null && cd.getItemCount() > 0 && cd.getItemAt(0).getText() != null ? cd.getItemAt(0).getText().toString() : "";
@@ -298,8 +312,9 @@ public class MainActivity extends Activity {
         LinearLayout r2 = row(c);
         button(r2, "立即上报", false, x -> {
             AgentService.kick(this);
-            toast("已经让它报一次");
+            toast("已触发立即上报");
         });
+        button(r2, "扫码配对", false, x -> startQrScan());
         button(r2, "解除配对", false, x -> new AlertDialog.Builder(this)
                 .setMessage("解除配对后这台手机就不再上报了，要用得重新配对。确定？")
                 .setPositiveButton("解除", (d, w) -> new Thread(() -> {
@@ -360,29 +375,22 @@ public class MainActivity extends Activity {
     private void buildPerms() {
         LinearLayout c = card("系统权限");
         c.addView(text("这几项都要你在系统设置里手动打开；打开以后回到这里会自动刷新。", MUTE, 13));
-        perm(c, "使用情况访问（在用什么）", Apps.permitted(this), () -> open(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        perm(c, "使用情况访问（在用什么）", Apps.permitted(this), () -> DevicePerms.open(this, new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
         perm(c, "通知使用权（正在听；只读播放器，不读通知）", Media.permitted(this),
-                () -> open(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
+                () -> DevicePerms.open(this, new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
         if (Build.VERSION.SDK_INT >= 23) {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            boolean ign = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-            perm(c, "不受电池优化限制（熄屏后也能报）", ign, () -> {
-                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
-                if (!open(i)) open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            });
+            perm(c, "不受电池优化限制（熄屏后也能报）", DevicePerms.ignoringBattery(this), () -> DevicePerms.openBattery(this));
         }
         if (Prefs.on(this, "hr", false)) {
-            perm(c, "蓝牙 + 位置（心率广播；系统规定扫蓝牙要位置权限）", bleOk(), this::askBle);
+            perm(c, "蓝牙 + 位置（心率广播；系统规定扫蓝牙要位置权限）", DevicePerms.bleOk(this), () -> DevicePerms.askBle(this));
         }
-        boolean huawei = (Build.MANUFACTURER + Build.BRAND).toLowerCase().matches(".*(huawei|honor).*");
-        if (huawei) {
+        if (DevicePerms.isHuawei()) {
             c.addView(text("华为 / 鸿蒙：在「应用启动管理」里把这个 App 改成「手动管理」，自动启动、关联启动、后台活动三个都打开，不然熄屏一会儿就会被系统停掉。", GOLD, 13));
-            button(row(c), "打开应用启动管理", false, x -> openHuaweiStartup());
+            button(row(c), "打开应用启动管理", false, x -> DevicePerms.openHuaweiStartup(this));
         } else {
             c.addView(text("小米 / OPPO / vivo 这些手机还要在「自启动 / 后台运行」里允许它，不然熄屏一会儿就会被杀掉。", MUTE, 13));
         }
-        button(row(c), "打开这个 App 的系统设置", false, x -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName()))));
+        button(row(c), "打开这个 App 的系统设置", false, x -> DevicePerms.openAppDetails(this));
     }
 
     private void perm(LinearLayout c, String label, boolean ok, Runnable fix) {
@@ -391,52 +399,6 @@ public class MainActivity extends Activity {
         t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.addView(t);
         if (!ok) button(r, "去打开", false, x -> fix.run());
-    }
-
-    /** 华为的「应用启动管理」：不同版本入口不一样，挨个试，都不行就打开本 App 的设置页 */
-    private void openHuaweiStartup() {
-        String[][] cs = {
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"},
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
-        };
-        for (String[] x : cs) {
-            try {
-                startActivity(new Intent().setComponent(new android.content.ComponentName(x[0], x[1])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        toast("打不开，请在「设置 → 应用和服务 → 应用启动管理」里找");
-        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-    }
-
-    private boolean open(Intent i) {
-        try {
-            startActivity(i);
-            return true;
-        } catch (Exception e) {
-            toast("这台手机打不开这个设置页，请在系统设置里找一下");
-            return false;
-        }
-    }
-
-    private boolean bleOk() {
-        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter ad = bm != null ? bm.getAdapter() : null;
-        boolean loc = Build.VERSION.SDK_INT < 23
-                || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        return ad != null && ad.isEnabled() && loc;
-    }
-
-    private void askBle() {
-        if (Build.VERSION.SDK_INT >= 23) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
-        }
-        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter ad = bm != null ? bm.getAdapter() : null;
-        if (ad != null && !ad.isEnabled()) open(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
     }
 
     @Override
@@ -475,7 +437,7 @@ public class MainActivity extends Activity {
         Prefs.set(this, "music", music);
         Prefs.set(this, "battery", bat);
         Prefs.set(this, "hr", hrOn);
-        if (hrOn) askBle();
+        if (hrOn) DevicePerms.askBle(this);
         AgentService.kick(this);
         toast(hrOn ? "已设成固定心率设备" : "已设成随身手机");
         build();

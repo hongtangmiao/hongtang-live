@@ -196,16 +196,18 @@ type Status struct {
 }
 
 type Agent struct {
-	mu      sync.Mutex
-	cfg     *Config
-	st      *State
-	plat    Platform
-	hints   Hints
-	status  Status
-	changed chan struct{} // 状态变了，托盘刷新
-	kick    chan struct{} // 配对 / 改设置后马上报一次
-	statsT  time.Time     // 上次发完整的系统资源
-	now     func() time.Time
+	mu         sync.Mutex
+	cfg        *Config
+	st         *State
+	plat       Platform
+	hints      Hints
+	status     Status
+	changed    chan struct{} // 状态变了，托盘刷新
+	kick       chan struct{} // 配对 / 改设置后马上报一次
+	statsT     time.Time     // 上次发完整的系统资源
+	awTodayAt  time.Time     // 上次上传当天 AW 快照的时间
+	awTodayKey string        // 上次上传当天 AW 快照的日期
+	now        func() time.Time
 }
 
 func newAgent(p Platform) *Agent {
@@ -561,7 +563,7 @@ func (a *Agent) statsLoop() {
 	}
 }
 
-/* ActivityWatch：前三天里没传完整的补上；23:50 以后先传一份今天的，过了零点再传完整的 */
+/* ActivityWatch：前三天未完整上传的补上；当天每 30 分钟且有新活动时增量上传快照，23:50 后再补一次，过零点传完整版 */
 func (a *Agent) awOnce() {
 	cfg, _ := a.snapshot()
 	if !cfg.paired() || !cfg.Report.AW || !cfg.hasScope("aw") {
@@ -587,13 +589,11 @@ func (a *Agent) awOnce() {
 			return // ActivityWatch 没开 / 网络不通：下一轮再说
 		}
 	}
-	if now.Hour() == 23 && now.Minute() >= 50 {
-		a.mu.Lock()
-		last := a.status.AWAt
-		a.mu.Unlock()
-		if last.Before(today.Add(23*time.Hour + 50*time.Minute)) {
-			_ = a.uploadDay(c, aw, today, false)
-		}
+	a.mu.Lock()
+	lastAt, lastKey := a.awTodayAt, a.awTodayKey
+	a.mu.Unlock()
+	if shouldUploadToday(now, lastAt, lastKey) {
+		_ = a.uploadDay(c, aw, today, false)
 	}
 }
 
@@ -637,6 +637,8 @@ func (a *Agent) uploadDay(c *Client, aw *AW, day time.Time, complete bool) error
 	a.status.AWMsg = "已上传 " + key + note
 	if complete {
 		a.st.AWDone[key] = a.now().Format(time.RFC3339)
+	} else {
+		a.awTodayAt, a.awTodayKey = a.now(), key
 	}
 	stCopy := a.st.clone()
 	a.mu.Unlock()
@@ -657,10 +659,10 @@ func (a *Agent) UploadToday() error {
 }
 
 func (a *Agent) awLoop() {
-	time.Sleep(90 * time.Second) // 开机时 ActivityWatch 可能还没起来
+	time.Sleep(30 * time.Second) // 开机时 ActivityWatch 可能还没起来
 	for {
 		a.awOnce()
-		time.Sleep(10 * time.Minute)
+		time.Sleep(awNextWait(a.now()))
 	}
 }
 

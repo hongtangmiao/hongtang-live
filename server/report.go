@@ -141,6 +141,37 @@ func markTelegram(day string, ok bool) {
 	_, _ = db.Exec("UPDATE reports SET telegram_sent=? WHERE day=?", v, day)
 }
 
+// listUnsentDailyReports：查找最近 maxDays 天内已生成 AI 分析但尚未推送 Telegram 的日报日期（按日期升序）
+func listUnsentDailyReports(maxDays int) []string {
+	out := []string{}
+	db := appDB()
+	if db == nil {
+		return out
+	}
+	if maxDays <= 0 {
+		maxDays = 3
+	}
+	today := todayKey()
+	cutoff := time.Now().In(loc).AddDate(0, 0, -maxDays).Format("2006-01-02")
+	rows, err := db.Query("SELECT day, analysis FROM reports WHERE telegram_sent=0 AND day >= ? AND day < ? ORDER BY day ASC", cutoff, today)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var day, an string
+		if rows.Scan(&day, &an) != nil {
+			continue
+		}
+		if v, err := pyLoads([]byte(an)); err == nil {
+			if o, ok := v.(*OM); ok && pyTruthy(o) {
+				out = append(out, day)
+			}
+		}
+	}
+	return out
+}
+
 /* ---------------- 当天听过的歌 / 身体数据 ---------------- */
 
 func musicOfDay(day string) []any {

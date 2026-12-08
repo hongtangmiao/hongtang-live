@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,23 +34,38 @@ func icuSync() int {
 	oldest := newest.AddDate(0, 0, -days)
 	u := "https://intervals.icu/api/v1/athlete/" + url.PathEscape(athlete) + "/wellness?oldest=" + oldest.Format("2006-01-02") +
 		"&newest=" + newest.Format("2006-01-02")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		dlLog("Intervals.icu 请求构造失败：" + err.Error())
+	var resp *http.Response
+	var b []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+		if err != nil {
+			cancel()
+			dlLog("Intervals.icu 请求构造失败：" + err.Error())
+			return 0
+		}
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("API_KEY:"+key)))
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", browserUA)
+		req.Close = true
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			cancel()
+			if attempt == 0 {
+				time.Sleep(2 * time.Second)
+				continue
+			}
+			dlLog("Intervals.icu 拉取失败：" + err.Error())
+			return 0
+		}
+		b, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		cancel()
+		break
+	}
+	if resp == nil {
 		return 0
 	}
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("API_KEY:"+key)))
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", browserUA)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		dlLog("Intervals.icu 拉取失败：" + err.Error())
-		return 0
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode != 200 {
 		dlLog(fmt.Sprintf("Intervals.icu 拉取失败：HTTP %d", resp.StatusCode))
 		return 0
@@ -142,10 +158,24 @@ func hasPendingInbox() bool {
 	return false
 }
 
+var (
+	inboxWake  = make(chan struct{}, 1)
+	icuRunning atomic.Bool
+)
+
+// wakeInbox：收到已结束日期的 ActivityWatch 导出后，立即唤醒调度器（无需干等 10 分钟）
+func wakeInbox() {
+	select {
+	case inboxWake <- struct{}{}:
+	default:
+	}
+}
+
 func startScheduler() {
 	go func() {
 		done := map[string]bool{}
-		var icuLast, inboxLast time.Time
+		var icuLast, inboxLast, tgRetryLast time.Time
+		inboxSignal := false
 		for {
 			func() {
 				defer func() {
@@ -161,6 +191,7 @@ func startScheduler() {
 				k := "d:" + now.Format("2006-01-02")
 				if hm >= dailyTime && !done[k] {
 					done[k] = true
+					inboxSignal = false
 					inboxLast = time.Now()
 					dlLog("定时任务：处理 inbox")
 					runLock.Lock()
@@ -169,16 +200,25 @@ func startScheduler() {
 					pruneLive(90)
 					pruneHealthLive(30)
 					pruneViewers(24)
-				} else if hm >= dailyTime && time.Since(inboxLast) > 10*time.Minute && hasPendingInbox() {
-					// 电脑过点才开机上传昨天的数据时，不用再干等 24 小时
+				} else if hm >= dailyTime && (inboxSignal || time.Since(inboxLast) > 10*time.Minute) && hasPendingInbox() {
+					// 电脑过点才开机上传昨天的数据时，收到导出立即触发，无需再等 10 分钟或 24 小时
+					inboxSignal = false
 					inboxLast = time.Now()
 					dlLog("定时任务：发现待处理 inbox")
 					runLock.Lock()
 					runPending(false, true)
 					runLock.Unlock()
 				}
+				if dTruthy(cfg, "telegram", "enabled") && dTruthy(cfg, "telegram", "send_daily") && time.Since(tgRetryLast) > 15*time.Minute {
+					if len(listUnsentDailyReports(3)) > 0 {
+						tgRetryLast = time.Now()
+						runLock.Lock()
+						retryUnsentTelegram(3)
+						runLock.Unlock()
+					}
+				}
 				if parts := strings.Fields(or(dStr(cfg, "analysis", "weekly_time"), "Mon 00:40")); len(parts) == 2 {
-					if hm == parts[1] && weekdayAbbr[now.Weekday()] == parts[0] {
+					if hm >= parts[1] && weekdayAbbr[now.Weekday()] == parts[0] {
 						k := fmt.Sprintf("w:%d-%02d", now.Year(), pyWeekNum(now))
 						if !done[k] {
 							done[k] = true
@@ -191,16 +231,28 @@ func startScheduler() {
 				}
 				if dTruthy(cfg, "health", "icu", "enabled") {
 					every := time.Duration(maxInt(5, dInt(cfg, 30, "health", "icu", "poll_min"))) * time.Minute
-					if time.Since(icuLast) > every {
+					if time.Since(icuLast) > every && icuRunning.CompareAndSwap(false, true) {
 						icuLast = time.Now()
-						icuSync()
+						go func() {
+							defer icuRunning.Store(false)
+							defer func() {
+								if r := recover(); r != nil {
+									dlLog(fmt.Sprintf("Intervals.icu 同步出错：%v", r))
+								}
+							}()
+							icuSync()
+						}()
 					}
 				}
 				if len(done) > 50 {
 					done = map[string]bool{}
 				}
 			}()
-			time.Sleep(20 * time.Second)
+			select {
+			case <-inboxWake:
+				inboxSignal = true
+			case <-time.After(20 * time.Second):
+			}
 		}
 	}()
 }

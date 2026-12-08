@@ -53,8 +53,13 @@ func handleAdminReport(w http.ResponseWriter, r *http.Request, sub string) {
 			job = func() { icuSync() }
 		case "test_tg":
 			job = func() { tgSend(dlCfg(), "<b>hongtang-live</b>\n这是一条测试消息。") }
+		case "retry_tg":
+			job = func() {
+				n := retryUnsentTelegram(7)
+				dlLog(fmt.Sprintf("手动补推 Telegram 完成：成功 %d 条", n))
+			}
 		default:
-			writeJSON(w, 400, M{"ok": false, "error": "what 只能是 pending / weekly / icu / test_tg"})
+			writeJSON(w, 400, M{"ok": false, "error": "what 仅支持 pending / weekly / icu / test_tg / retry_tg"})
 			return
 		}
 		if !runLock.TryLock() {
@@ -150,5 +155,8 @@ func ingestAW(b []byte, from string) (M, *ingestErr) {
 		from = reSafeHost.ReplaceAllString(toStr(m["hostname"]), "")
 	}
 	dlLog(fmt.Sprintf("收到 %s 的 ActivityWatch 导出（%d KB，来自 %s）", day, len(b)/1024, from))
+	if day < todayKey() {
+		wakeInbox()
+	}
 	return M{"ok": true, "day": day, "report_exists": exists}, nil
 }

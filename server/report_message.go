@@ -225,19 +225,23 @@ func orV(v, def any) any {
 	return def
 }
 
-var tgSleep = time.Sleep
+var (
+	tgSleep   = time.Sleep
+	tgAPIBase = "https://api.telegram.org"
+)
 
 func tgSend(cfg M, text string) bool {
 	token := pyStrip(dStr(cfg, "telegram", "bot_token"))
 	chat := pyStrip(dStr(cfg, "telegram", "chat_id"))
 	if token == "" || chat == "" {
-		dlLog("telegram：还没填 bot_token / chat_id，跳过")
+		dlLog("telegram：未配置 bot_token 或 chat_id，跳过发送")
 		return false
 	}
 	form := url.Values{"chat_id": {chat}, "text": {runeCut(text, 3900)}, "parse_mode": {"HTML"}, "disable_web_page_preview": {"true"}}
 	payload := form.Encode()
-	endpoint := "https://api.telegram.org/bot" + token + "/sendMessage"
-	for attempt := 0; attempt < 3; attempt++ {
+	endpoint := strings.TrimRight(tgAPIBase, "/") + "/bot" + token + "/sendMessage"
+	backoffs := []time.Duration{3 * time.Second, 6 * time.Second, 12 * time.Second}
+	for attempt := 0; attempt < 4; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(payload))
 		if err != nil {
@@ -246,27 +250,29 @@ func tgSend(cfg M, text string) bool {
 			return false
 		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Close = true // 低频推送不复用可能已被上游代理断开的空闲连接，避免 EOF
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			cancel()
 			// 错误信息里会带 URL（含 bot token），不能原样写日志
-			dlLog("telegram 发送失败：" + strings.ReplaceAll(err.Error(), token, "***"))
-			if attempt < 2 {
-				tgSleep(time.Duration(attempt+1) * 2 * time.Second)
+			dlLog(fmt.Sprintf("telegram 第 %d 次发送失败：%s", attempt+1, strings.ReplaceAll(err.Error(), token, "***")))
+			if attempt < len(backoffs) {
+				tgSleep(backoffs[attempt])
 				continue
 			}
 			return false
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
 		cancel()
 		if resp.StatusCode == 200 {
 			dlLog("telegram：已发送")
 			return true
 		}
-		dlLog(fmt.Sprintf("telegram：发送失败（HTTP %d）", resp.StatusCode))
-		if (resp.StatusCode == 429 || resp.StatusCode >= 500) && attempt < 2 {
-			tgSleep(time.Duration(attempt+1) * 2 * time.Second)
+		detail := strings.ReplaceAll(runeCut(strings.TrimSpace(string(rb)), 180), token, "***")
+		dlLog(fmt.Sprintf("telegram 第 %d 次发送失败（HTTP %d）：%s", attempt+1, resp.StatusCode, detail))
+		if (resp.StatusCode == 429 || resp.StatusCode >= 500) && attempt < len(backoffs) {
+			tgSleep(backoffs[attempt])
 			continue
 		}
 		return false
@@ -274,13 +280,40 @@ func tgSend(cfg M, text string) bool {
 	return false
 }
 
-func tgOnDaily(cfg M, day, analysis *OM) {
+func tgOnDaily(cfg M, day, analysis *OM) bool {
 	if !dTruthy(cfg, "telegram", "enabled") || !dTruthy(cfg, "telegram", "send_daily") || !pyTruthy(analysis) {
-		return
+		return false
 	}
 	if tgSend(cfg, tgDailyMessage(cfg, day, analysis)) {
 		markTelegram(pyStr(day.G("date")), true)
+		return true
 	}
+	return false
+}
+
+// retryUnsentTelegram：补推最近 maxDays 天内因网络抖动未成功发送的日报，返回成功条数
+func retryUnsentTelegram(maxDays int) int {
+	cfg := dlCfg()
+	if !dTruthy(cfg, "telegram", "enabled") || !dTruthy(cfg, "telegram", "send_daily") {
+		return 0
+	}
+	days := listUnsentDailyReports(maxDays)
+	if len(days) == 0 {
+		return 0
+	}
+	sent := 0
+	for _, day := range days {
+		rep := getReport(day)
+		if rep == nil || rep.TGSent || !pyTruthy(rep.Analysis) {
+			continue
+		}
+		dlLog("补推日报到 Telegram：" + day)
+		if !tgOnDaily(cfg, rep.Stats, rep.Analysis) {
+			break // 网络仍不可用时先停下，等待下一轮重试
+		}
+		sent++
+	}
+	return sent
 }
 
 func tgWeeklyMessage(analysis *OM) string {

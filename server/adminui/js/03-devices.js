@@ -33,10 +33,10 @@ function renderDevices(box, D) {
 
   /* 已配对 */
   const list = h('div', { class: 'list' });
-  if (!(D.devices || []).length) list.append(h('p', { class: 'muted', text: '还没有配对过设备。' }));
+  if (!(D.devices || []).length) list.append(h('p', { class: 'muted', text: '暂未配对任何设备。' }));
   for (const d of D.devices || []) {
-    const [fName, iName] = field('名字', { value: d.name });
-    const [fHost, iHost] = field('设备标识（host）', { value: d.host, hint: '时间线按它区分设备；改了以后旧记录还用旧名字' });
+    const [fName, iName] = field('设备名称', { value: d.name });
+    const [fHost, iHost] = field('设备标识（host）', { value: d.host, hint: '时间线按此标识区分设备；修改后历史记录仍保留原标识' });
     const scopes = {};
     const scopeRow = h('div', { class: 'row' }, (D.scopes || []).map(s => {
       const c = h('input', { type: 'checkbox', checked: (d.scopes || []).includes(s) }); scopes[s] = c;
@@ -47,25 +47,25 @@ function renderDevices(box, D) {
       : d.online ? h('span', { class: 'ok', text: '在线' }) : h('span', { class: 'muted', text: '离线' });
     list.append(h('div', { class: 'item', style: 'grid-template-columns:1fr' },
       h('div', { class: 'row' }, h('b', { text: d.name }), h('span', { class: 'muted', text: d.kind_label || d.kind }), status),
-      h('div', { class: 'hint', text: `配对于 ${fmtTime(d.created)} · 最后上报 ${fmtTime(d.last_seen)}${d.last_ip ? '（' + d.last_ip + '）' : ''}${d.app_version ? ' · ' + d.app_version : ''}${bat}` }),
+      h('div', { class: 'hint', text: `配对时间 ${fmtTime(d.created)} · 最近上报 ${fmtTime(d.last_seen)}${d.last_ip ? '（' + d.last_ip + '）' : ''}${d.app_version ? ' · ' + d.app_version : ''}${bat}` }),
       h('div', { class: 'grid' }, fName, fHost),
-      h('div', {}, h('label', { text: '允许上报' }), scopeRow),
+      h('div', {}, h('label', { text: '允许上报范围' }), scopeRow),
       h('div', { class: 'row' },
         h('button', { class: 'small', text: '保存', onclick: () => act('update', { id: d.id, name: iName.value, host: iHost.value,
-          scopes: Object.keys(scopes).filter(k => scopes[k].checked) }, '已保存')() }),
+          scopes: Object.keys(scopes).filter(k => scopes[k].checked) }, '设备配置已保存')() }),
         d.revoked
-          ? h('button', { class: 'small', text: '恢复', onclick: act('restore', { id: d.id }, '已恢复') })
-          : h('button', { class: 'small danger', text: '停用', onclick: () => confirm(`停用「${d.name}」？它的口令马上失效，可以再恢复。`) && act('revoke', { id: d.id }, '已停用')() }),
-        h('button', { class: 'small danger', text: '删除', onclick: () => confirm(`删除「${d.name}」？要再用就得重新配对。`) && act('delete', { id: d.id }, '已删除')() }))));
+          ? h('button', { class: 'small', text: '恢复启用', onclick: act('restore', { id: d.id }, '设备已恢复启用') })
+          : h('button', { class: 'small danger', text: '停用', onclick: () => confirm(`确认停用设备「${d.name}」？其访问令牌将立即失效，后续可随时恢复。`) && act('revoke', { id: d.id }, '设备已停用')() }),
+        h('button', { class: 'small danger', text: '删除', onclick: () => confirm(`确认删除设备「${d.name}」？删除后如需继续使用，需重新完成配对。`) && act('delete', { id: d.id }, '设备已删除')() }))));
     // 每个输入框都要即时读：上面的闭包在点击时才取 value
   }
 
   /* 添加设备 */
-  const [fNew, iNew] = field('设备名字（可以不填，用设备自己报的）', { placeholder: '比如：书房电脑 / 我的手机' });
+  const [fNew, iNew] = field('设备名称（可选，留空则使用设备上报名称）', { placeholder: '例如：书房电脑 / 随身手机' });
   const kSel = kindSel('');
-  kSel.prepend((() => { const o = h('option', { value: '', text: '让设备自己说' }); o.selected = true; return o; })());
-  const [fBase, iBase] = field('设备用来连服务器的地址', { value: location.origin,
-    hint: '手机在外面也要能用的话，填公网域名（https://…）；只在家里用填局域网地址就行' });
+  kSel.prepend((() => { const o = h('option', { value: '', text: '自动识别（由客户端上报）' }); o.selected = true; return o; })());
+  const [fBase, iBase] = field('设备连接地址', { value: location.origin,
+    hint: '如需在外部网络使用，请填写公网域名（https://…）；仅限局域网使用时填写内网地址即可。' });
   const out = h('div');
   const add = h('button', { class: 'primary', text: '生成配对码', onclick: async () => {
     try {
@@ -73,30 +73,30 @@ function renderDevices(box, D) {
       const left = h('span', { class: 'muted' });
       const tick = () => {
         const s = Math.min(600, Math.max(0, Math.round((new Date(r.expires) - Date.now()) / 1000)));   // 浏览器和服务器的钟可能差几秒
-        left.textContent = s ? `还剩 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '已过期';
+        left.textContent = s ? `剩余有效期 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '已过期';
         return s;
       };
       tick();
       const linkIn = h('input', { type: 'text', readonly: true, value: r.link });
       out.replaceChildren(h('div', { class: 'once' },
         h('div', { class: 'row' }, '配对码：', h('b', { text: r.code, style: 'font-size:20px;letter-spacing:.1em' }), left,
-          h('button', { class: 'small', text: '取消', onclick: act('cancel', { code: r.code }, '已取消') })),
+          h('button', { class: 'small', text: '作废', onclick: act('cancel', { code: r.code }, '配对码已作废') })),
         h('div', { class: 'row', style: 'align-items:flex-start;margin-top:8px' },
           r.qr ? qrSvg(r.qr) : null,
           h('div', { style: 'flex:1;min-width:220px' },
-            h('p', { class: 'hint', text: '手机：用 App 扫这个二维码。电脑：在托盘程序里粘贴下面的配对链接，或者分别填服务器地址和配对码。' }),
+            h('p', { class: 'hint', text: '移动端：打开 Android 客户端使用「扫二维码配对」扫描左侧二维码，或直接点击下方配对链接；桌面端：在托盘程序中粘贴配对链接，或分别填写服务器地址与配对码。' }),
             h('label', { text: '配对链接' }), linkIn,
-            h('div', { style: 'margin-top:6px' }, h('a', { href: r.link, text: '▶ 在这台设备上打开（用手机打开这个页面时点这里）' })),
+            h('div', { style: 'margin-top:6px' }, h('a', { href: r.link, text: '▶ 在当前设备打开配对链接（移动端直接访问本页时点击）' })),
             h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'small', text: '复制链接', onclick: () => {
-              linkIn.select(); navigator.clipboard?.writeText(r.link).then(() => toast('已复制'), () => toast('复制失败，手动选中复制', true));
+              linkIn.select(); navigator.clipboard?.writeText(r.link).then(() => toast('配对链接已复制'), () => toast('复制失败，请手动选中链接复制', true));
             } })),
-            h('p', { class: 'hint', text: `服务器地址：${r.base}　·　配对码 10 分钟内有效，只能用一次。` })))));
+            h('p', { class: 'hint', text: `服务器地址：${r.base}　·　配对码 10 分钟内有效，仅限单次使用。` })))));
       const before = (D.devices || []).length;
       devPoll = setInterval(async () => {
         if (!tick()) { clearInterval(devPoll); return; }
         try {
           const n = await api('devices');
-          if ((n.devices || []).length > before) { toast('配对成功：' + n.devices[n.devices.length - 1].name); renderDevices(box, n); }
+          if ((n.devices || []).length > before) { toast('设备配对成功：' + n.devices[n.devices.length - 1].name); renderDevices(box, n); }
         } catch (e) { /* 下一轮再试 */ }
       }, 3000);
     } catch (e) { toast(e.message, true); }
@@ -104,20 +104,20 @@ function renderDevices(box, D) {
 
   box.replaceChildren(h('section', { class: 'win' },
     h('h2', { text: '设备' }),
-    h('p', { class: 'hint', text: '电脑托盘程序和安卓 App 都在这里配对。每台设备一个口令，丢了 / 不用了就停用或删除，不影响其他设备。' }),
+    h('p', { class: 'hint', text: '桌面托盘程序与 Android 客户端均在此完成配对。每台设备分配独立访问令牌，停用或删除不会影响其他设备。' }),
     D.apk_ready
-      ? h('p', { class: 'hint' }, '安卓 App 安装包：', h('a', { href: '/app/hongtang-live.apk', text: location.origin + '/app/hongtang-live.apk' }), '（手机浏览器打开就能下载）')
-      : h('p', { class: 'hint', text: '安卓 App 安装包：尚未上传（将编译好的 APK 放到 data/downloads/hongtang-live.apk 后即可通过 /app/hongtang-live.apk 下载）' }),
+      ? h('p', { class: 'hint' }, 'Android 客户端安装包：', h('a', { href: '/app/hongtang-live.apk', text: location.origin + '/app/hongtang-live.apk' }), '（可在移动端浏览器直接下载安装）')
+      : h('p', { class: 'hint', text: 'Android 客户端安装包：尚未部署（请将编译后的 APK 放置于 data/downloads/hongtang-live.apk，即可通过 /app/hongtang-live.apk 下载）' }),
     list,
-    h('div', { style: 'margin-top:16px' }, h('label', { text: '添加设备' }),
-      h('div', { class: 'grid' }, fNew, h('div', {}, h('label', { text: '类型' }), kSel), h('div', { class: 'full' }, fBase)),
+    h('div', { style: 'margin-top:16px' }, h('label', { text: '添加新设备' }),
+      h('div', { class: 'grid' }, fNew, h('div', {}, h('label', { text: '设备类型' }), kSel), h('div', { class: 'full' }, fBase)),
       h('div', { class: 'row', style: 'margin-top:8px' }, add, h('button', { class: 'small', text: '刷新列表', onclick: reload })), out),
-    (D.pending || []).length ? h('p', { class: 'hint', text: `还有 ${D.pending.length} 个配对码没用掉：` + D.pending.map(p => p.code).join('、') }) : null));
+    (D.pending || []).length ? h('p', { class: 'hint', text: `当前存在 ${D.pending.length} 个未使用的配对码：` + D.pending.map(p => p.code).join('、') }) : null));
 }
 
 async function loadDevices(box) {
   try { renderDevices(box, await api('devices')); }
-  catch (e) { box.replaceChildren(h('section', { class: 'win' }, h('h2', { text: '设备' }), h('p', { class: 'bad', text: '读取设备失败：' + e.message }))); }
+  catch (e) { box.replaceChildren(h('section', { class: 'win' }, h('h2', { text: '设备' }), h('p', { class: 'bad', text: '加载设备列表失败：' + e.message }))); }
 }
 
 async function loadSettings() {
@@ -126,7 +126,7 @@ async function loadSettings() {
     renderSettings(d.config, d.status);
   } catch (e) {
     if (e.status === 401) return renderLogin();
-    app.replaceChildren(h('p', { class: 'bad', text: '读取设置失败：' + e.message }));
+    app.replaceChildren(h('p', { class: 'bad', text: '加载配置失败：' + e.message }));
   }
 }
 
@@ -138,7 +138,7 @@ async function boot() {
     if (!s.logged) return renderLogin();
     loadSettings();
   } catch (e) {
-    app.replaceChildren(h('p', { class: 'bad', text: '连不上服务器：' + e.message }));
+    app.replaceChildren(h('p', { class: 'bad', text: '无法连接到服务器：' + e.message }));
   }
 }
 

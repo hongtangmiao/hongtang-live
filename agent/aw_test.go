@@ -53,3 +53,18 @@ func TestAWMultiWebBuckets(t *testing.T) {
 		t.Errorf("bucket_ids.web 应包含全部 web bucket: %q", ex.BucketIDs["web"])
 	}
 }
+
+func TestAWTodaySyncSchedule(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	t10 := time.Date(2026, 12, 8, 10, 0, 0, 0, loc)
+	eq(t, "首次上传当天快照", shouldUploadToday(t10, time.Time{}, ""), true)
+	eq(t, "10 分钟后无需重复上传", shouldUploadToday(t10.Add(10*time.Minute), t10, "2026-12-08"), false)
+	eq(t, "60 分钟后增量上传", shouldUploadToday(t10.Add(60*time.Minute), t10, "2026-12-08"), true)
+	t2340 := time.Date(2026, 12, 8, 23, 40, 0, 0, loc)
+	t2352 := time.Date(2026, 12, 8, 23, 52, 0, 0, loc)
+	eq(t, "23:50 后强制补传一次", shouldUploadToday(t2352, t2340, "2026-12-08"), true)
+	eq(t, "23:50 后已传过不再重复", shouldUploadToday(t2352.Add(3*time.Minute), t2352, "2026-12-08"), false)
+	eq(t, "零点后缩短轮询为 2 分钟", awNextWait(time.Date(2026, 12, 8, 0, 5, 0, 0, loc)), 2*time.Minute)
+	eq(t, "23:55 缩短轮询为 2 分钟", awNextWait(t2352), 2*time.Minute)
+	eq(t, "白天正常轮询为 5 分钟", awNextWait(t10), 5*time.Minute)
+}

@@ -17,9 +17,10 @@ import (
  */
 
 var dlSecretPaths = map[string][]string{
-	"analysis.api_key":   {"analysis", "api_key"},
-	"telegram.bot_token": {"telegram", "bot_token"},
-	"health.icu.api_key": {"health", "icu", "api_key"},
+	"analysis.api_key":        {"analysis", "api_key"},
+	"analysis.gemini_api_key": {"analysis", "gemini_api_key"},
+	"telegram.bot_token":      {"telegram", "bot_token"},
+	"health.icu.api_key":      {"health", "icu", "api_key"},
 }
 
 func deepCopyM(v any) any {
@@ -81,16 +82,19 @@ func reportStatus() M {
 		runLock.Unlock()
 	}
 	return M{
-		"inbox": len(inbox), "failed": len(failed), "last_report": last,
-		"busy": busy, "status_texts_error": statusTextsErr(),
+		"inbox": len(inbox), "failed": len(failed), "unsent_tg": len(listUnsentDailyReports(3)),
+		"last_report": last, "busy": busy, "status_texts_error": statusTextsErr(),
 	}
 }
 
 type activityPatch struct {
 	Analysis *struct {
 		Enabled         bool    `json:"enabled"`
+		Provider        string  `json:"provider"`
 		APIBase         string  `json:"api_base"`
 		Model           string  `json:"model"`
+		GeminiAPIBase   *string `json:"gemini_api_base"`
+		GeminiModel     *string `json:"gemini_model"`
 		MaxOutputTokens int     `json:"max_output_tokens"`
 		Temperature     float64 `json:"temperature"`
 		DailyTime       string  `json:"daily_time"`
@@ -172,28 +176,56 @@ func applyActivityPatch(c *Config, p *configPatch) error {
 	x := p.Config.activityPatch
 	var err error
 	if a := x.Analysis; a != nil {
-		base, e := httpURL(a.APIBase, "DeepSeek API 地址")
+		provider := strings.ToLower(strings.TrimSpace(a.Provider))
+		if provider == "" {
+			provider = "openai"
+		}
+		if provider != "openai" && provider != "gemini" {
+			return errors.New("AI 接口类型仅支持 openai 或 gemini")
+		}
+		base, e := httpURL(a.APIBase, "OpenAI 接口地址")
 		if e != nil {
 			return e
 		}
-		model, e := limit(a.Model, 60, "模型名")
+		model, e := limit(a.Model, 80, "OpenAI 模型名称")
 		if e != nil {
 			return e
+		}
+		gemBase := dStr(d, "analysis", "gemini_api_base")
+		if a.GeminiAPIBase != nil {
+			gb, ge := httpURL(*a.GeminiAPIBase, "Gemini 接口地址")
+			if ge != nil {
+				return ge
+			}
+			gemBase = or(gb, defaultGeminiBase)
+		}
+		gemModel := dStr(d, "analysis", "gemini_model")
+		if a.GeminiModel != nil {
+			gm, ge := limit(*a.GeminiModel, 80, "Gemini 模型名称")
+			if ge != nil {
+				return ge
+			}
+			gemModel = or(gm, defaultGeminiModel)
 		}
 		if !reHHMM.MatchString(a.DailyTime) {
-			return errors.New("日报时间要写成 00:10 这种")
+			return errors.New("日报生成时间格式须为 HH:MM（例如 00:10）")
 		}
 		if !reWeekly.MatchString(a.WeeklyTime) {
-			return errors.New("周报时间要写成 Mon 00:40 这种（星期用英文缩写）")
+			return errors.New("周报生成时间格式须为 英文星期缩写 HH:MM（例如 Mon 00:40）")
 		}
-		if e := between(a.MaxOutputTokens, 500, 16000, "最大输出 token"); e != nil {
+		if e := between(a.MaxOutputTokens, 500, 16000, "最大输出 Token 数"); e != nil {
 			return e
 		}
 		if a.Temperature < 0 || a.Temperature > 2 {
-			return errors.New("temperature 要在 0 到 2 之间")
+			return errors.New("Temperature 须在 0 到 2 之间")
 		}
-		for k, v := range map[string]any{"enabled": a.Enabled, "api_base": or(base, "https://api.deepseek.com"), "model": or(model, "deepseek-chat"),
-			"max_output_tokens": float64(a.MaxOutputTokens), "temperature": a.Temperature, "daily_time": a.DailyTime, "weekly_time": a.WeeklyTime} {
+		for k, v := range map[string]any{
+			"enabled": a.Enabled, "provider": provider,
+			"api_base": or(base, defaultOpenAIBase), "model": or(model, defaultOpenAIModel),
+			"gemini_api_base": or(gemBase, defaultGeminiBase), "gemini_model": or(gemModel, defaultGeminiModel),
+			"max_output_tokens": float64(a.MaxOutputTokens), "temperature": a.Temperature,
+			"daily_time": a.DailyTime, "weekly_time": a.WeeklyTime,
+		} {
 			setPath(d, []string{"analysis", k}, v)
 		}
 	}
