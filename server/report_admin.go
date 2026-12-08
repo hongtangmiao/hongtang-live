@@ -34,6 +34,29 @@ func handleAdminReport(w http.ResponseWriter, r *http.Request, sub string) {
 			"stats", rep.Stats, "analysis", rep.Analysis, "markdown", rep.Markdown), -1)), map[string]string{"Content-Type": "application/json; charset=utf-8"})
 	case "report/log":
 		writeJSON(w, 200, M{"ok": true, "log": tailFile(dataPath("logs", "app.log"), 16000)})
+	case "report/test":
+		var body struct {
+			Kind   string `json:"kind"`
+			SendTG bool   `json:"send_tg"`
+		}
+		if !adminPost(w, r, &body) {
+			return
+		}
+		if body.Kind != "daily" && body.Kind != "weekly" {
+			writeJSON(w, 400, M{"ok": false, "error": "kind 仅支持 daily 或 weekly"})
+			return
+		}
+		if !runLock.TryLock() {
+			writeJSON(w, 409, M{"ok": false, "busy": true, "error": "当前有日报任务正在执行，请稍后再试"})
+			return
+		}
+		defer runLock.Unlock()
+		res, err := testGenerateReport(body.Kind, body.SendTG)
+		if err != nil {
+			writeJSON(w, 502, M{"ok": false, "error": err.Error()})
+			return
+		}
+		send(w, 200, []byte(pyDumps(res, -1)), map[string]string{"Content-Type": "application/json; charset=utf-8"})
 	case "report/run":
 		var body struct {
 			What  string `json:"what"`

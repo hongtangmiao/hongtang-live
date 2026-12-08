@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // 原样搬自 daylog/app/llm.py（PROMPT_* 里 str.format 的 {{ }} 已还原，{date} / {payload} 是占位符）
 
 const systemDaily = `你是「鲸鱼娘·大肥鱼」，一条住在 DeepSeek 数据海洋里的小鲸鱼娘（萝莉体型，别问，问就是流线型）。傲娇、嘴毒、爱看热闹，但心是软的。主食是米饭，尾巴会随心情摆动——得意就甩、害羞就卷、不爽就拍水。
@@ -76,3 +78,35 @@ const promptWeekly = `下面是这一周的每日聚合数据（JSON）。
 要求：headline 必须有对比；trends 3～5 条且每条有证据；next_week 2～3 条具体到时间和动作；
 数字只能用数据里出现过的；保持鲸鱼娘的口吻但别影响信息量。只输出 JSON。
 `
+
+func defaultPromptsMap() M {
+	return M{
+		"daily_system":  systemDaily,
+		"daily_user":    promptDaily,
+		"weekly_system": systemWeekly,
+		"weekly_user":   promptWeekly,
+	}
+}
+
+func dailyPrompts(cfg M, date, payloadJSON string) (system, user string) {
+	system = or(strings.TrimSpace(dStr(cfg, "analysis", "daily_system_prompt")), systemDaily)
+	tpl := or(strings.TrimSpace(dStr(cfg, "analysis", "daily_user_prompt")), promptDaily)
+	hasPayload := strings.Contains(tpl, "{payload}")
+	user = strings.ReplaceAll(tpl, "{date}", date)
+	user = strings.ReplaceAll(user, "{payload}", payloadJSON)
+	if !hasPayload {
+		user += "\n\n日期：" + date + "\n活动数据（JSON）：\n" + payloadJSON
+	}
+	return system, user
+}
+
+func weeklyPrompts(cfg M, payloadJSON string) (system, user string) {
+	system = or(strings.TrimSpace(dStr(cfg, "analysis", "weekly_system_prompt")), systemWeekly)
+	tpl := or(strings.TrimSpace(dStr(cfg, "analysis", "weekly_user_prompt")), promptWeekly)
+	hasPayload := strings.Contains(tpl, "{payload}")
+	user = strings.ReplaceAll(tpl, "{payload}", payloadJSON)
+	if !hasPayload {
+		user += "\n\n本周汇总数据（JSON）：\n" + payloadJSON
+	}
+	return system, user
+}

@@ -13,6 +13,7 @@ import (
 const dlDefaultsJSON = `{
  "analysis": {"enabled": true, "provider": "openai", "api_base": "https://api.deepseek.com", "api_key": "", "model": "deepseek-chat",
    "gemini_api_base": "https://generativelanguage.googleapis.com", "gemini_api_key": "", "gemini_model": "gemini-2.5-flash",
+   "daily_system_prompt": "", "daily_user_prompt": "", "weekly_system_prompt": "", "weekly_user_prompt": "",
    "max_output_tokens": 8000, "temperature": 0.5, "timeout_sec": 240, "daily_time": "00:10", "weekly_time": "Mon 00:40"},
  "report": {"title_max_chars": 80, "max_timeline_rows": 300, "max_payload_chars": 26000, "top_apps": 15,
    "top_domains": 15, "max_sessions": 25, "ocr_chars_per_screen": 240, "max_screens": 400},

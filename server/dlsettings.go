@@ -84,21 +84,26 @@ func reportStatus() M {
 	return M{
 		"inbox": len(inbox), "failed": len(failed), "unsent_tg": len(listUnsentDailyReports(3)),
 		"last_report": last, "busy": busy, "status_texts_error": statusTextsErr(),
+		"default_prompts": defaultPromptsMap(),
 	}
 }
 
 type activityPatch struct {
 	Analysis *struct {
-		Enabled         bool    `json:"enabled"`
-		Provider        string  `json:"provider"`
-		APIBase         string  `json:"api_base"`
-		Model           string  `json:"model"`
-		GeminiAPIBase   *string `json:"gemini_api_base"`
-		GeminiModel     *string `json:"gemini_model"`
-		MaxOutputTokens int     `json:"max_output_tokens"`
-		Temperature     float64 `json:"temperature"`
-		DailyTime       string  `json:"daily_time"`
-		WeeklyTime      string  `json:"weekly_time"`
+		Enabled            bool    `json:"enabled"`
+		Provider           string  `json:"provider"`
+		APIBase            string  `json:"api_base"`
+		Model              string  `json:"model"`
+		GeminiAPIBase      *string `json:"gemini_api_base"`
+		GeminiModel        *string `json:"gemini_model"`
+		DailySystemPrompt  *string `json:"daily_system_prompt"`
+		DailyUserPrompt    *string `json:"daily_user_prompt"`
+		WeeklySystemPrompt *string `json:"weekly_system_prompt"`
+		WeeklyUserPrompt   *string `json:"weekly_user_prompt"`
+		MaxOutputTokens    int     `json:"max_output_tokens"`
+		Temperature        float64 `json:"temperature"`
+		DailyTime          string  `json:"daily_time"`
+		WeeklyTime         string  `json:"weekly_time"`
 	} `json:"analysis"`
 	Telegram *struct {
 		Enabled    bool   `json:"enabled"`
@@ -218,6 +223,24 @@ func applyActivityPatch(c *Config, p *configPatch) error {
 		}
 		if a.Temperature < 0 || a.Temperature > 2 {
 			return errors.New("Temperature 须在 0 到 2 之间")
+		}
+		for _, pr := range []struct {
+			key  string
+			val  *string
+			name string
+		}{
+			{"daily_system_prompt", a.DailySystemPrompt, "日报系统提示词（人设）"},
+			{"daily_user_prompt", a.DailyUserPrompt, "日报任务提示词"},
+			{"weekly_system_prompt", a.WeeklySystemPrompt, "周报系统提示词（人设）"},
+			{"weekly_user_prompt", a.WeeklyUserPrompt, "周报任务提示词"},
+		} {
+			if pr.val != nil {
+				s, pe := limit(*pr.val, 12000, pr.name)
+				if pe != nil {
+					return pe
+				}
+				setPath(d, []string{"analysis", pr.key}, s)
+			}
 		}
 		for k, v := range map[string]any{
 			"enabled": a.Enabled, "provider": provider,

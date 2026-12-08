@@ -3,9 +3,52 @@
 const lines = a => (a || []).join('\n');
 const unlines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 
+const WEEKDAYS = [
+  ['Mon', '周一'], ['Tue', '周二'], ['Wed', '周三'], ['Thu', '周四'],
+  ['Fri', '周五'], ['Sat', '周六'], ['Sun', '周日'],
+];
+
+function makeSelect(id, opts, val) {
+  const s = h('select', { id }, opts.map(([k, label]) => h('option', { value: k, text: label })));
+  s.value = val;
+  return s;
+}
+
+function makeTimePicker(idPrefix, raw, def) {
+  const m = String(raw || def || '00:10').trim().match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  const hh = m ? m[1] : String(def || '00:10').slice(0, 2);
+  const mm = m ? m[2] : String(def || '00:10').slice(3, 5);
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const k = String(i).padStart(2, '0');
+    return [k, `${k} 时`];
+  });
+  const minsSet = new Set(Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')));
+  minsSet.add(mm);
+  const mins = [...minsSet].sort().map(k => [k, `${k} 分`]);
+  const hSel = makeSelect(idPrefix + '_h', hours, hh);
+  const mSel = makeSelect(idPrefix + '_m', mins, mm);
+  return {
+    el: h('div', { class: 'time-pick' }, hSel, mSel),
+    value: () => `${hSel.value}:${mSel.value}`,
+  };
+}
+
+function makeWeeklyPicker(idPrefix, raw) {
+  const parts = String(raw || 'Mon 00:40').trim().split(/\s+/);
+  const wd = WEEKDAYS.some(([k]) => k === parts[0]) ? parts[0] : 'Mon';
+  const dSel = makeSelect(idPrefix + '_d', WEEKDAYS, wd);
+  const tp = makeTimePicker(idPrefix, parts[1] || '00:40', '00:40');
+  tp.el.prepend(dSel);
+  return {
+    el: tp.el,
+    value: () => `${dSel.value} ${tp.value()}`,
+  };
+}
+
 function buildActivitySections(cfg, st, v, f, chk) {
   const set = cfg.secrets_set || {};
   const rp = st.report || {};
+  const defP = rp.default_prompts || {};
   const g = (o, ...k) => k.reduce((x, y) => (x && x[y] != null ? x[y] : undefined), o);
 
   /* 日报与定时任务 */
@@ -50,6 +93,100 @@ function buildActivitySections(cfg, st, v, f, chk) {
   provSel.addEventListener('change', syncProvider);
   syncProvider();
 
+  /* 生成时间选项器 */
+  const dailyPick = makeTimePicker('an_daily', g(cfg, 'analysis', 'daily_time'), '00:10');
+  const weeklyPick = makeWeeklyPicker('an_weekly', g(cfg, 'analysis', 'weekly_time'));
+
+  /* 日报与周报人设 / 提示词设置 */
+  const dpSys = f('日报系统提示词（人设与语气）', 'an_daily_sys', g(cfg, 'analysis', 'daily_system_prompt') || '', {
+    textarea: true, full: true, placeholder: '留空则使用内置默认人设',
+    hint: '用于设定日报的角色人设、称呼与行文风格；请保留「只输出 JSON」的要求。',
+  });
+  const dpUsr = f('日报任务提示词（数据结构与写作要求）', 'an_daily_usr', g(cfg, 'analysis', 'daily_user_prompt') || '', {
+    textarea: true, full: true, placeholder: '留空则使用内置默认日报提示词（支持 {date} 与 {payload} 占位符）',
+    hint: '支持 {date}（日期）与 {payload}（活动 JSON 数据）占位符；若省略 {payload}，系统将自动附在末尾。',
+  });
+  const wpSys = f('周报系统提示词（人设与语气）', 'an_weekly_sys', g(cfg, 'analysis', 'weekly_system_prompt') || '', {
+    textarea: true, full: true, placeholder: '留空则使用内置默认人设',
+  });
+  const wpUsr = f('周报任务提示词（数据结构与写作要求）', 'an_weekly_usr', g(cfg, 'analysis', 'weekly_user_prompt') || '', {
+    textarea: true, full: true, placeholder: '留空则使用内置默认周报提示词（支持 {payload} 占位符）',
+    hint: '支持 {payload}（最近 7 天汇总 JSON）占位符；若省略 {payload}，系统将自动附在末尾。',
+  });
+  const hasCustomPrompt = ['daily_system_prompt', 'daily_user_prompt', 'weekly_system_prompt', 'weekly_user_prompt']
+    .some(k => String(g(cfg, 'analysis', k) || '').trim() !== '');
+  const setValAndDirty = (el, val) => {
+    el.value = val;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const promptFold = h('details', { class: 'fold full' },
+    h('summary', { text: `自定义日报 / 周报人设与提示词（${hasCustomPrompt ? '已自定义' : '当前使用内置默认'}）` }),
+    h('div', { class: 'grid' },
+      h('div', { class: 'full row' },
+        h('button', { type: 'button', class: 'small', text: '载入默认日报提示词', onclick: () => {
+          setValAndDirty(v.an_daily_sys, defP.daily_system || '');
+          setValAndDirty(v.an_daily_usr, defP.daily_user || '');
+          toast('已载入内置日报默认模板，修改后点击底部保存生效');
+        } }),
+        h('button', { type: 'button', class: 'small', text: '恢复日报默认', onclick: () => {
+          setValAndDirty(v.an_daily_sys, '');
+          setValAndDirty(v.an_daily_usr, '');
+          toast('已清空日报自定义提示词，保存后将恢复内置默认');
+        } }),
+        h('button', { type: 'button', class: 'small', text: '载入默认周报提示词', onclick: () => {
+          setValAndDirty(v.an_weekly_sys, defP.weekly_system || '');
+          setValAndDirty(v.an_weekly_usr, defP.weekly_user || '');
+          toast('已载入内置周报默认模板，修改后点击底部保存生效');
+        } }),
+        h('button', { type: 'button', class: 'small', text: '恢复周报默认', onclick: () => {
+          setValAndDirty(v.an_weekly_sys, '');
+          setValAndDirty(v.an_weekly_usr, '');
+          toast('已清空周报自定义提示词，保存后将恢复内置默认');
+        } })),
+      dpSys, dpUsr, wpSys, wpUsr));
+
+  /* 测试生成日报 / 周报 */
+  const testSendTg = h('input', { type: 'checkbox' });
+  const testStatus = h('div', { class: 'status', style: 'margin:8px 0' });
+  const testOut = h('textarea', { readonly: true, spellcheck: 'false', style: 'min-height:220px' });
+  const testWrap = h('div', { style: 'margin-top:10px', hidden: true }, testStatus, testOut);
+  const testBtns = [];
+  const runTest = (kind, label) => {
+    const btn = h('button', { type: 'button', class: 'small', text: label, onclick: async () => {
+      testBtns.forEach(b => { b.disabled = true; });
+      testWrap.hidden = false;
+      testStatus.className = 'status gold';
+      testStatus.textContent = `正在使用已保存配置测试生成${kind === 'daily' ? '日报' : '周报'}，请稍候…`;
+      testOut.value = '';
+      try {
+        const r = await api('report/test', { kind, send_tg: testSendTg.checked });
+        const sec = ((r.elapsed_ms || 0) / 1000).toFixed(1);
+        const tgNote = testSendTg.checked ? (r.tg_sent ? ' · Telegram 已推送' : ' · Telegram 推送失败') : ' · 未推送 Telegram';
+        testStatus.className = 'status ok';
+        testStatus.textContent = `测试生成成功 · 接口：${r.provider}/${r.model} · 数据源：${r.source} · 耗时 ${sec}s${tgNote}`;
+        testOut.value = r.markdown || JSON.stringify(r.analysis || {}, null, 2);
+        toast(`${kind === 'daily' ? '日报' : '周报'}测试生成成功`);
+      } catch (e) {
+        testStatus.className = 'status bad';
+        testStatus.textContent = `测试生成失败：${e.message}`;
+        toast(e.message, true);
+      } finally {
+        testBtns.forEach(b => { b.disabled = false; });
+        loadLog();
+      }
+    } });
+    testBtns.push(btn);
+    return btn;
+  };
+  const testBox = h('div', { style: 'margin-top:14px;border-top:2px dotted var(--track);padding-top:12px' },
+    h('label', { text: '测试 AI 生成（不入库、不覆盖历史日报）' }),
+    h('div', { class: 'row' },
+      runTest('daily', '测试生成日报'),
+      runTest('weekly', '测试生成周报'),
+      h('label', { class: 'chk', style: 'margin-top:0' }, testSendTg, '同时推送测试结果到 Telegram')),
+    h('div', { class: 'hint', style: 'margin-top:4px', text: '测试将使用当前已保存的 AI 接口、模型与提示词；若刚做过调整，请先点击页面底部「保存配置」。' }),
+    testWrap);
+
   const report = h('section', { class: 'win' },
     h('h2', { text: '日报与定时任务' }),
     h('p', { class: 'hint', text: '每日定时汇总前一日 ActivityWatch 记录并调用 AI 生成日报，随后自动推送至 Telegram；支持在 OpenAI 兼容接口与 Gemini 原生接口之间切换。' }),
@@ -70,13 +207,17 @@ function buildActivitySections(cfg, st, v, f, chk) {
         h('div', { class: 'hint', text: '两套接口配置独立保存，切换接口不会丢失另一套的密钥与参数。' })),
       ...oaFields, ...gemFields,
       f('最大输出 Token 数', 'an_tok', g(cfg, 'analysis', 'max_output_tokens'), { type: 'number', min: 500, max: 16000, step: 500 }),
-      f('日报生成时间（每日）', 'an_daily', g(cfg, 'analysis', 'daily_time'), { placeholder: '00:10' }),
-      f('周报生成时间', 'an_weekly', g(cfg, 'analysis', 'weekly_time'), { placeholder: 'Mon 00:40', hint: '星期请使用英文缩写：Mon Tue Wed Thu Fri Sat Sun' }),
       f('Temperature', 'an_temp', g(cfg, 'analysis', 'temperature'), { type: 'number', min: 0, max: 2, step: 0.05 }),
+      h('div', {}, h('label', { text: '日报生成时间（每日）' }), dailyPick.el,
+        h('div', { class: 'hint', text: '默认 00:10，等待零点后完整数据上传完成再生成' })),
+      h('div', {}, h('label', { text: '周报生成时间（每周）' }), weeklyPick.el,
+        h('div', { class: 'hint', text: '默认周一 00:40，汇总最近 7 天日报数据' })),
+      promptFold,
       h('div', { class: 'full' }, chk('启用 Telegram 推送', 'tg_on', g(cfg, 'telegram', 'enabled')), ' ',
         chk('推送日报', 'tg_daily', g(cfg, 'telegram', 'send_daily')), ' ', chk('推送周报', 'tg_weekly', g(cfg, 'telegram', 'send_weekly'))),
       secretField('Telegram Bot Token', 'telegram.bot_token', set['telegram.bot_token']),
       f('Telegram Chat ID', 'tg_chat', g(cfg, 'telegram', 'chat_id'), { placeholder: '数字 ID（群组为负数）或 @频道名' })),
+    testBox,
     h('div', { style: 'margin-top:12px' }, h('label', { text: '运行日志（data/logs/app.log 末尾内容）' }), logBox));
   loadLog();
 
@@ -125,8 +266,10 @@ function buildActivitySections(cfg, st, v, f, chk) {
         enabled: v.an_on.checked, provider: v.an_provider.value,
         api_base: v.an_base.value, model: v.an_model.value,
         gemini_api_base: v.an_gem_base.value, gemini_model: v.an_gem_model.value,
+        daily_system_prompt: v.an_daily_sys.value, daily_user_prompt: v.an_daily_usr.value,
+        weekly_system_prompt: v.an_weekly_sys.value, weekly_user_prompt: v.an_weekly_usr.value,
         max_output_tokens: num('an_tok'), temperature: Number(v.an_temp.value),
-        daily_time: v.an_daily.value.trim(), weekly_time: v.an_weekly.value.trim(),
+        daily_time: dailyPick.value(), weekly_time: weeklyPick.value(),
       },
       telegram: { enabled: v.tg_on.checked, chat_id: v.tg_chat.value, send_daily: v.tg_daily.checked, send_weekly: v.tg_weekly.checked },
       live: { public_show_title: v.show_title.checked, stale_sec: num('stale'), poll_sec: num('poll'), segment_gap_sec: num('gap') },

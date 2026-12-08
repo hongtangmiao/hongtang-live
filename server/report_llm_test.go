@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -177,4 +178,91 @@ func TestRetryUnsentTelegram(t *testing.T) {
 	eq(t, "经历 1 次失败重试后成功", atomic.LoadInt32(&attempts), int32(2))
 	eq(t, "补推后标记 telegram_sent=true", getReport(yesterday).TGSent, true)
 	eq(t, "补推后无剩余未推", len(listUnsentDailyReports(3)), 0)
+}
+
+func TestCustomPromptsAndTestGenerateAPI(t *testing.T) {
+	setupRoot(t)
+	h, err := hashPassword("test-admin-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotSys, gotUsr string
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b M
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		msgs := asA(b["messages"])
+		if len(msgs) >= 2 {
+			gotSys = toStr(asM(msgs[0])["content"])
+			gotUsr = toStr(asM(msgs[1])["content"])
+		}
+		_ = json.NewEncoder(w).Encode(M{
+			"choices": []any{M{
+				"message":       M{"content": `{"headline":"冷静日报测试","narrative":"结构清晰。","trends":[{"title":"稳定","detail":"连续专注"}],"next_week":["保持节奏"],"question":"下周目标？"}`},
+				"finish_reason": "stop",
+			}},
+			"usage": M{"total_tokens": 321},
+		})
+	}))
+	t.Cleanup(llmSrv.Close)
+
+	llmSleep = func(time.Duration) {}
+	t.Cleanup(func() { llmSleep = time.Sleep })
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("DEEPSEEK_API_KEY", "")
+
+	c := cloneConfig(conf())
+	c.Admin.PasswordHash = h
+	c.Admin.Secret = "unit-test-secret-0123456789"
+	cfgPath = dataPath("config.json")
+	var p configPatch
+	patchJSON := `{
+	  "config": {
+	    "analysis": {
+	      "enabled": true,
+	      "provider": "openai",
+	      "api_base": "` + llmSrv.URL + `",
+	      "model": "gpt-test",
+	      "daily_system_prompt": "你是冷静客观的效率顾问。只输出 JSON。",
+	      "daily_user_prompt": "分析 {date} 的记录",
+	      "weekly_system_prompt": "你是周度复盘助手。只输出 JSON。",
+	      "weekly_user_prompt": "总结本周数据：{payload}",
+	      "max_output_tokens": 4000,
+	      "temperature": 0.3,
+	      "daily_time": "00:15",
+	      "weekly_time": "Sun 23:30"
+	    }
+	  },
+	  "secrets": {"analysis.api_key": "sk-custom-test"}
+	}`
+	if err := json.Unmarshal([]byte(patchJSON), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyPatch(c, &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := commitConfig(c); err != nil {
+		t.Fatal(err)
+	}
+
+	exp := time.Now().Add(time.Hour).Unix()
+	cookie := adminCookie + "=" + fmt.Sprintf("%d.%d.%s", exp, c.Admin.Epoch, adminSig(exp, c.Admin.Epoch))
+	hdr := map[string]string{"Cookie": cookie, "X-HL-Admin": "1"}
+
+	// 测试生成日报（无历史数据时应使用示例数据且不写入 reports 表）
+	code, out := call(t, "POST", "/api/admin/report/test", "", M{"kind": "daily", "send_tg": false}, hdr)
+	eq(t, "测试日报 200", code, 200)
+	eq(t, "测试日报 headline", toStr(out["headline"]), "冷静日报测试")
+	eq(t, "使用自定义日报人设", gotSys, "你是冷静客观的效率顾问。只输出 JSON。")
+	if !strings.Contains(gotUsr, "活动数据（JSON）") {
+		t.Errorf("省略 {payload} 时应自动附加数据: %q", gotUsr)
+	}
+	eq(t, "测试日报不写库", len(listReports(10)), 0)
+
+	// 测试生成周报
+	code, out = call(t, "POST", "/api/admin/report/test", "", M{"kind": "weekly", "send_tg": false}, hdr)
+	eq(t, "测试周报 200", code, 200)
+	eq(t, "使用自定义周报人设", gotSys, "你是周度复盘助手。只输出 JSON。")
+	if !strings.Contains(toStr(out["markdown"]), "## 趋势观察") {
+		t.Errorf("周报预览应包含趋势观察: %q", toStr(out["markdown"]))
+	}
 }

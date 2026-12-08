@@ -183,8 +183,7 @@ func runPending(force, useLLM bool) int {
 	return 0
 }
 
-func runWeekly() {
-	cfg := dlCfg()
+func buildWeeklyPayload() (*OM, int) {
 	rows := listReports(8)
 	days := []any{}
 	for i, r := range rows {
@@ -206,12 +205,22 @@ func runWeekly() {
 		days = append(days, NewOM("date", rep.Day, "active_h", pyRoundN(pyF(t.G("active_sec"))/3600, 2), "categories", cats,
 			"switches_per_hour", pyRoundN(t.G("switches_per_hour"), 1), "headline", getOr(rep.Analysis, "headline", "")))
 	}
-	if len(days) == 0 {
+	return NewOM("days", days), len(days)
+}
+
+func analyzeWeekly(cfg M, payload *OM) (*OM, error) {
+	sys, usr := weeklyPrompts(cfg, pyDumps(payload, 1))
+	return chatJSON(cfg, sys, usr)
+}
+
+func runWeekly() {
+	cfg := dlCfg()
+	payload, n := buildWeeklyPayload()
+	if n == 0 {
 		dlLog("周报：没有数据")
 		return
 	}
-	payload := NewOM("days", days)
-	analysis, err := chatJSON(cfg, systemWeekly, strings.Replace(promptWeekly, "{payload}", pyDumps(payload, 1), 1))
+	analysis, err := analyzeWeekly(cfg, payload)
 	if err != nil {
 		dlLog("周报分析失败：" + err.Error())
 		return
@@ -252,7 +261,6 @@ func fakeAnalysis(day *OM) *OM {
 }
 
 func analyzeDay(cfg M, date string, ctx *OM) (*OM, error) {
-	p := strings.Replace(promptDaily, "{date}", date, 1)
-	p = strings.Replace(p, "{payload}", pyDumps(ctx, 1), 1)
-	return chatJSON(cfg, systemDaily, p)
+	sys, usr := dailyPrompts(cfg, date, pyDumps(ctx, 1))
+	return chatJSON(cfg, sys, usr)
 }
