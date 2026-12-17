@@ -329,6 +329,8 @@ func liveSessions(maxAge, blackAfter float64) []liveSess {
 
 /* ---------------- 听歌 ---------------- */
 
+const musicSampleStep int64 = 30 // 每次新播放/续播记入一个基础采样周期（秒），消除切歌丢尾与 dur=0 误走旧库兜底
+
 func addMusic(day, ts string, m M) error {
 	title := pyStrip(toStr(m["title"]))
 	if title == "" {
@@ -342,29 +344,44 @@ func addMusic(day, ts string, m M) error {
 	dlWriteMu.Lock()
 	defer dlWriteMu.Unlock()
 	sid := int64(toNum(m["song_id"]))
-	var last string
-	var plays, dur int64
-	err = db.QueryRow("SELECT last_ts, plays, dur FROM music WHERE day=? AND title=? AND artist=?", day, title, artist).Scan(&last, &plays, &dur)
-	if err == nil {
+	mTitle, mArtist, last, plays, dur, found, err := findDayMusicRow(db, day, title, artist, sid)
+	if err != nil {
+		return err
+	}
+	if found {
 		gap, ok := secsBetween(last, ts)
 		if ok && gap < 0 {
 			// 乱序旧时间戳不回退 last_ts，也不累加时长
 			return nil
 		}
-		if ok && gap > 0 && gap <= 120 {
-			dur += int64(gap)
-		} else if !ok || gap > 600 {
-			plays++
+		var latestTitle, latestArtist string
+		_ = db.QueryRow("SELECT title, artist FROM music WHERE day=? ORDER BY last_ts DESC LIMIT 1", day).Scan(&latestTitle, &latestArtist)
+		switched := latestTitle != "" && (latestTitle != mTitle || latestArtist != mArtist)
+		if !ok || gap > 0 {
+			if switched {
+				if !ok || gap > 15 {
+					plays++
+					dur += musicSampleStep
+				}
+			} else if ok && gap <= 120 {
+				if dur == 0 {
+					dur = musicSampleStep
+				}
+				dur += int64(gap)
+			} else if ok && gap <= 600 {
+				// 同一首歌暂停 2~10 分钟后继续播放（中间未切歌）：不重复计次，补一个采样周期
+				dur += musicSampleStep
+			} else {
+				plays++
+				dur += musicSampleStep
+			}
 		}
 		_, err = db.Exec("UPDATE music SET last_ts=?, plays=?, dur=?, album=COALESCE(NULLIF(?, ''), album), cover=COALESCE(NULLIF(?, ''), cover), url=COALESCE(NULLIF(?, ''), url), song_id=CASE WHEN ? > 0 THEN ? ELSE song_id END WHERE day=? AND title=? AND artist=?",
-			ts, plays, dur, toStr(m["album"]), httpsURL(toStr(m["cover"])), toStr(m["url"]), sid, sid, day, title, artist)
+			ts, plays, dur, toStr(m["album"]), httpsURL(toStr(m["cover"])), toStr(m["url"]), sid, sid, day, mTitle, mArtist)
 		return err
 	}
-	if err != sql.ErrNoRows {
-		return err
-	}
-	_, err = db.Exec("INSERT INTO music(day, title, artist, album, song_id, cover, url, first_ts, last_ts, plays, dur) VALUES (?,?,?,?,?,?,?,?,?,1,0)",
-		day, title, artist, toStr(m["album"]), sid, httpsURL(toStr(m["cover"])), toStr(m["url"]), ts, ts)
+	_, err = db.Exec("INSERT INTO music(day, title, artist, album, song_id, cover, url, first_ts, last_ts, plays, dur) VALUES (?,?,?,?,?,?,?,?,?,1,?)",
+		day, title, artist, toStr(m["album"]), sid, httpsURL(toStr(m["cover"])), toStr(m["url"]), ts, ts, musicSampleStep)
 	return err
 }
 

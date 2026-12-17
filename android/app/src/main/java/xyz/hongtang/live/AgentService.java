@@ -25,7 +25,8 @@ import java.util.Locale;
 
 /**
  * 常驻服务（前台通知）：
- *   亮屏时每 30 秒报一次「在用什么 + 正在听 + 电量」，熄屏 / 锁屏时报一次「离开」，之后 5 分钟报一次电量
+ *   亮屏时每 30 秒报一次「在用什么 + 正在听 + 电量」；熄屏 / 锁屏时报一次「离开」，
+ *   若正在听歌仍每 30 秒报一次「正在听」，没放歌时 5 分钟报一次电量
  *   开了心率的话，手表的心率 5 秒报一次
  * 所有网络请求都在自己的线程里，按顺序发。
  */
@@ -46,6 +47,7 @@ public class AgentService extends Service implements HrModule.Sink {
     private PowerManager.WakeLock wake;
     private long deviceAt;
     private boolean wasIdle;
+    private boolean wasPlayingMusic;
 
     static void start(Context c) {
         Intent i = new Intent(c, AgentService.class);
@@ -181,10 +183,20 @@ public class AgentService extends Service implements HrModule.Sink {
                 }
             }
         }
-        if (Prefs.on(this, "music", true) && Prefs.scope(this, "music") && on) {
+        boolean playingMusic = false;
+        boolean prevPlayingMusic = wasPlayingMusic;
+        if (Prefs.on(this, "music", true) && Prefs.scope(this, "music")) {
             Media.Now m = Media.query(this);
-            body.put("music", m.payload);
+            playingMusic = m.payload != null && m.payload.optBoolean("playing", false);
+            if (on || playingMusic || prevPlayingMusic) {
+                body.put("music", m.payload);
+            }
+            wasPlayingMusic = playingMusic;
             lastMusic = m.text;
+        }
+        // 熄屏听歌保持 30 秒轮询；刚停播 / 切歌缓冲时再多守一轮，避免误掉进 5 分钟省电间隔
+        if (!on && (playingMusic || prevPlayingMusic)) {
+            next = Prefs.reportSec(this) * 1000L;
         }
         if (Prefs.on(this, "battery", true) && Prefs.scope(this, "battery")) {
             Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));

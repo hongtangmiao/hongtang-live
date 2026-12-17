@@ -22,6 +22,72 @@ func isNoiseMusic(title, artist string) bool {
 	return noiseArtistRE.MatchString(artist) || noiseTitleRE.MatchString(title)
 }
 
+// normMusicArtist：统一多歌手分隔符（PC SMTC 常用 ", "，安卓常用 "/"、"、"），用于同曲合并
+func normMusicArtist(artist string) string {
+	var parts []string
+	for _, p := range strings.FieldsFunc(artist, func(r rune) bool {
+		return r == ',' || r == '，' || r == '/' || r == '、'
+	}) {
+		if n := normSongName(p); n != "" {
+			parts = append(parts, n)
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func firstMusicArtist(artist string) string {
+	s := strings.TrimSpace(artist)
+	if s == "" {
+		return "—"
+	}
+	for _, p := range strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == '，' || r == '/' || r == '、'
+	}) {
+		if t := strings.TrimSpace(p); t != "" {
+			return t
+		}
+	}
+	return s
+}
+
+func findDayMusicRow(db *sql.DB, day, title, artist string, sid int64) (mTitle, mArtist, last string, plays, dur int64, found bool, err error) {
+	err = db.QueryRow("SELECT title, artist, last_ts, plays, dur FROM music WHERE day=? AND title=? AND artist=?", day, title, artist).
+		Scan(&mTitle, &mArtist, &last, &plays, &dur)
+	if err == nil {
+		return mTitle, mArtist, last, plays, dur, true, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", "", "", 0, 0, false, err
+	}
+	if sid > 0 {
+		err = db.QueryRow("SELECT title, artist, last_ts, plays, dur FROM music WHERE day=? AND song_id=? ORDER BY last_ts DESC LIMIT 1", day, sid).
+			Scan(&mTitle, &mArtist, &last, &plays, &dur)
+		if err == nil {
+			return mTitle, mArtist, last, plays, dur, true, nil
+		}
+		if err != sql.ErrNoRows {
+			return "", "", "", 0, 0, false, err
+		}
+	}
+	nt, na := normSongName(title), normMusicArtist(artist)
+	if nt == "" {
+		return "", "", "", 0, 0, false, nil
+	}
+	rows, qerr := db.Query("SELECT title, artist, last_ts, plays, dur FROM music WHERE day=? ORDER BY last_ts DESC", day)
+	if qerr != nil {
+		return "", "", "", 0, 0, false, qerr
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rt, ra, rl string
+		var rp, rd int64
+		if rows.Scan(&rt, &ra, &rl, &rp, &rd) == nil && normSongName(rt) == nt && normMusicArtist(ra) == na {
+			return rt, ra, rl, rp, rd, true, nil
+		}
+	}
+	return "", "", "", 0, 0, false, nil
+}
+
 func saveMusicCover(title, artist string, e M) {
 	cover := httpsURL(toStr(e["cover"]))
 	if cover == "" || title == "" {
@@ -181,6 +247,7 @@ type musicRow struct {
 	LastTS  string  `json:"last_ts"`
 	Plays   float64 `json:"plays"`
 	Minutes float64 `json:"minutes"`
+	SongID  int64   `json:"-"`
 }
 
 var (
@@ -201,10 +268,10 @@ func musicHistory() M {
 	}
 	now := time.Now()
 	from := dayOf(now.Add(-92 * 24 * time.Hour))
-	rows, err := db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays, dur FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
+	rows, err := db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays, dur, song_id FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
 	hasDur := err == nil
 	if err != nil {
-		rows, err = db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
+		rows, err = db.Query("SELECT day, title, artist, album, cover, url, first_ts, last_ts, plays, song_id FROM music WHERE day >= ? ORDER BY last_ts DESC", from)
 		if err != nil {
 			log.Printf("[music] query failed: %v", err)
 			return nil
@@ -215,12 +282,12 @@ func musicHistory() M {
 		var r musicRow
 		var day, title, artist, album, cover, u, first, last sql.NullString
 		var plays sql.NullFloat64
-		var dur sql.NullInt64
+		var dur, sid sql.NullInt64
 		if hasDur {
-			if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays, &dur) != nil {
+			if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays, &dur, &sid) != nil {
 				continue
 			}
-		} else if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays) != nil {
+		} else if rows.Scan(&day, &title, &artist, &album, &cover, &u, &first, &last, &plays, &sid) != nil {
 			continue
 		}
 		if isNoiseMusic(title.String, artist.String) {
@@ -231,7 +298,7 @@ func musicHistory() M {
 			p = 1
 		}
 		r = musicRow{Day: day.String, Title: title.String, Artist: artist.String, Album: album.String, Cover: httpsURL(cover.String), URL: u.String,
-			FirstTS: first.String, LastTS: last.String, Plays: p, Minutes: float64(musicMinutes(first.String, last.String, int64(p), dur.Int64))}
+			FirstTS: first.String, LastTS: last.String, Plays: p, Minutes: float64(musicMinutes(first.String, last.String, int64(p), dur.Int64)), SongID: sid.Int64}
 		if r.Cover == "" {
 			musicCacheMu.Lock()
 			if hit, ok := musicCache[r.Title+"|"+r.Artist]; ok && truthy(hit.v["cover"]) {
@@ -290,6 +357,11 @@ func musicHistory() M {
 			}
 			part = append(part, r)
 			k := r.Title + "|" + r.Artist
+			if r.SongID > 0 {
+				k = "id:" + itoa(r.SongID)
+			} else if nt := normSongName(r.Title); nt != "" {
+				k = nt + "|" + normMusicArtist(r.Artist)
+			}
 			c := idx[k]
 			if c == nil {
 				c = &topItem{Title: r.Title, Artist: r.Artist, Album: r.Album, Cover: r.Cover, URL: r.URL, Last: r.LastTS}
@@ -347,7 +419,7 @@ func musicHistory() M {
 		if r.Day < c30 {
 			continue
 		}
-		name := strings.TrimSpace(strings.Split(or(r.Artist, "—"), ",")[0])
+		name := firstMusicArtist(r.Artist)
 		a := aidx[name]
 		if a == nil {
 			a = &artist{Name: name, Cover: r.Cover}

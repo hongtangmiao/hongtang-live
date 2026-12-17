@@ -51,15 +51,19 @@ final class Media {
             MediaSessionManager msm = (MediaSessionManager) c.getSystemService(Context.MEDIA_SESSION_SERVICE);
             List<MediaController> list = msm.getActiveSessions(new ComponentName(c, MediaListener.class));
             MediaController pick = null;
+            boolean buffering = false;
             for (MediaController m : list) {
                 PlaybackState st = m.getPlaybackState();
                 if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
                     pick = m;
                     break;
                 }
+                if (st != null && (st.getState() == PlaybackState.STATE_BUFFERING || st.getState() == PlaybackState.STATE_CONNECTING)) {
+                    buffering = true;
+                }
             }
             if (pick == null) {
-                n.payload.put("playing", false).put("reason", list.isEmpty() ? "none" : "paused");
+                n.payload.put("playing", false).put("reason", buffering ? "unknown" : (list.isEmpty() ? "none" : "paused"));
                 return n;
             }
             MediaMetadata md = pick.getMetadata();

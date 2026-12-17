@@ -54,7 +54,7 @@ func TestAddMusicOutOfOrderAndLegacyNoDur(t *testing.T) {
 	_ = appDB().QueryRow("SELECT last_ts, plays, dur FROM music WHERE day=? AND title=?", d, "BOOM").Scan(&last, &plays, &dur)
 	eq(t, "last_ts 未回退", last, d+"T10:01:00+08:00")
 	eq(t, "plays 未误增", plays, int64(1))
-	eq(t, "dur 未变", dur, int64(60))
+	eq(t, "dur 未变（含首采基础步长 30s）", dur, int64(90))
 
 	// 旧库无 dur 列（自动迁移补列 + dur=0 按单次最多 5 分钟封顶）
 	oldPath := filepath.Join(t.TempDir(), "app.db")
@@ -185,4 +185,117 @@ func TestApplyMusicBlocksXVideos(t *testing.T) {
 	var cnt int
 	_ = appDB().QueryRow("SELECT COUNT(*) FROM music WHERE day=?", d).Scan(&cnt)
 	eq(t, "只写入 2 首真正音乐", cnt, 2)
+}
+
+func TestAddMusicDurationReplayAndCrossDeviceDedup(t *testing.T) {
+	setupDL(t, false)
+	d := "2026-12-16"
+
+	// 1. 隔 3 小时各只采到 1 次（原 chaos.exe 假 10 分钟 Bug）：不能误走 dur=0 旧库 5 分钟封顶
+	chaos := M{"title": "chaos.exe", "artist": "三Z-STUDIO/HOYO-MiX", "song_id": 3402236035}
+	ray := M{"title": "ray", "artist": "花譜", "song_id": 3340114786}
+	_ = addMusic(d, d+"T08:11:57+08:00", chaos)
+	_ = addMusic(d, d+"T08:14:10+08:00", ray)
+	_ = addMusic(d, d+"T11:07:27+08:00", chaos)
+	var plays, dur int64
+	_ = appDB().QueryRow("SELECT plays, dur FROM music WHERE day=? AND title=?", d, "chaos.exe").Scan(&plays, &dur)
+	eq(t, "零散两次采样 plays=2", plays, int64(2))
+	eq(t, "零散两次采样 dur=60s", dur, int64(60))
+	eq(t, "零散两次采样分钟数为 1 而非 10", musicMinutes(d+"T08:11:57+08:00", d+"T11:07:27+08:00", plays, dur), int64(1))
+
+	// 2. 连续 30s 采样听完一整首 3m34s 歌：不再少算最后一个采样周期
+	d2 := "2026-12-14"
+	sake := M{"title": "心碎烧酒", "artist": "ChiliChill乐团, 洛天依Official", "song_id": 1430256894}
+	for _, ts := range []string{
+		d2 + "T06:52:18+08:00", d2 + "T06:52:48+08:00", d2 + "T06:53:19+08:00",
+		d2 + "T06:53:49+08:00", d2 + "T06:54:20+08:00", d2 + "T06:54:50+08:00", d2 + "T06:55:21+08:00",
+	} {
+		_ = addMusic(d2, ts, sake)
+	}
+	_ = appDB().QueryRow("SELECT plays, dur FROM music WHERE day=? AND title=?", d2, "心碎烧酒").Scan(&plays, &dur)
+	eq(t, "连续听完一首 3m34s 歌 dur=213s", dur, int64(213))
+	eq(t, "连续听完一首 3m34s 歌计 4 分钟", musicMinutes(d2+"T06:52:18+08:00", d2+"T06:55:21+08:00", plays, dur), int64(4))
+
+	// 3. 切到别的歌 3 分钟后再回来重播（原 120~600s 死区）：应计第 2 次并累加时长
+	other := M{"title": "WHITE NIGHT", "artist": "Jake Miller, HOYO-MiX", "song_id": 2123828258}
+	for _, ts := range []string{d2 + "T06:55:52+08:00", d2 + "T06:56:23+08:00", d2 + "T06:56:53+08:00", d2 + "T06:57:24+08:00"} {
+		_ = addMusic(d2, ts, other)
+	}
+	// 手机端上报同一首歌（歌手用 / 分隔且标题带副标题，但 song_id 相同）：应合并到同一行
+	sakePhone := M{"title": "心碎烧酒 (手机版副标题)", "artist": "ChiliChill乐团/洛天依Official", "song_id": 1430256894}
+	for _, ts := range []string{d2 + "T06:59:00+08:00", d2 + "T06:59:30+08:00", d2 + "T07:00:00+08:00"} {
+		_ = addMusic(d2, ts, sakePhone)
+	}
+	var cnt int
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM music WHERE day=? AND song_id=?", d2, 1430256894).Scan(&cnt)
+	eq(t, "PC 与手机同 song_id 合并为一行", cnt, 1)
+	_ = appDB().QueryRow("SELECT plays, dur FROM music WHERE day=? AND song_id=?", d2, 1430256894).Scan(&plays, &dur)
+	eq(t, "隔一首歌再播 plays=2", plays, int64(2))
+	eq(t, "两遍累计 dur=213+90=303s", dur, int64(303))
+
+	// 4. 同一首歌暂停 3 分钟后继续播（中间未切歌）：不重复计次，但补基础采样步长
+	d3 := "2026-12-15"
+	localPC := M{"title": "本地同人曲", "artist": "社团A, 歌姬B"}
+	localPhone := M{"title": "本地同人曲", "artist": "社团A/歌姬B"}
+	for _, ts := range []string{d3 + "T10:00:00+08:00", d3 + "T10:00:30+08:00", d3 + "T10:01:00+08:00"} {
+		_ = addMusic(d3, ts, localPC)
+	}
+	for _, ts := range []string{d3 + "T10:04:00+08:00", d3 + "T10:04:30+08:00", d3 + "T10:05:00+08:00"} {
+		_ = addMusic(d3, ts, localPhone)
+	}
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM music WHERE day=?", d3).Scan(&cnt)
+	eq(t, "无 song_id 时按规范化歌名歌手合并", cnt, 1)
+	_ = appDB().QueryRow("SELECT plays, dur FROM music WHERE day=?", d3).Scan(&plays, &dur)
+	eq(t, "暂停续播不虚增 plays", plays, int64(1))
+	eq(t, "暂停续播两段各 90s 共 180s", dur, int64(180))
+
+	// 5. 熄屏 idle 状态上报音乐：按 ts 所在日期入库且不写假活动记录
+	_, ierr := ingestLive(M{
+		"idle": true,
+		"ts":   "2026-12-16T23:10:00+08:00",
+		"music": M{
+			"playing": true,
+			"title":   "缥缈愿",
+			"artist":  "MOCKER44./洛天依",
+			"source":  "com.netease.cloudmusic",
+		},
+	}, "phone1", "手机")
+	if ierr != nil {
+		t.Fatalf("熄屏音乐上报失败: %v", ierr)
+	}
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM music WHERE day='2026-12-16' AND title='缥缈愿'").Scan(&cnt)
+	eq(t, "熄屏音乐按 ts 日期入库", cnt, 1)
+	_ = appDB().QueryRow("SELECT COUNT(*) FROM live WHERE host='phone1'").Scan(&cnt)
+	eq(t, "熄屏音乐不写假活动", cnt, 0)
+
+	// 6. musicHistory 跨日多端合并（同 song_id 不拆两项，且 "/" 与 "," 歌手合并为同一首歌手）
+	histMu.Lock()
+	histData = nil
+	histMu.Unlock()
+	today := todayKey()
+	yest := dayOf(time.Now().In(loc).AddDate(0, 0, -1))
+	_ = addMusic(yest, yest+"T20:00:00+08:00", M{"title": "跨端曲", "artist": "乐团X, 歌手Y", "song_id": 999888})
+	_ = addMusic(today, today+"T09:00:00+08:00", M{"title": "跨端曲 (Phone)", "artist": "乐团X/歌手Y", "song_id": 999888})
+	hist := musicHistory()
+	if hist == nil {
+		t.Fatal("musicHistory 不应为 nil")
+	}
+	hits := 0
+	for _, raw := range asA(asM(hist["top"])["d7"]) {
+		item := asM(raw)
+		if strings.HasPrefix(toStr(item["title"]), "跨端曲") {
+			hits++
+			eq(t, "跨日同 song_id 合并播放次数", toNum(item["plays"]), 2.0)
+		}
+	}
+	eq(t, "跨日同 song_id 在周榜只占 1 项", hits, 1)
+	artistHits := 0
+	for _, raw := range asA(hist["artists"]) {
+		a := asM(raw)
+		if toStr(a["name"]) == "乐团X" {
+			artistHits++
+			eq(t, "歌手榜按 / 和 , 统一拆分合并", toNum(a["plays"]), 2.0)
+		}
+	}
+	eq(t, "歌手榜命中 乐团X", artistHits, 1)
 }

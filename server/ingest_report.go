@@ -42,7 +42,11 @@ func ingestLive(p M, host, name string) (M, *ingestErr) {
 		if truthy(p["ts"]) {
 			ts = toStr(p["ts"])
 		}
-		stored := applyMusic(p, todayKey(), ts)
+		day := todayKey()
+		if t, ok := pyAware(ts); ok {
+			day = dayOf(t)
+		}
+		stored := applyMusic(p, day, ts)
 		setHostIdle(host, true)
 		logErr("mark_idle", markIdle(host, name, ts))
 		if stored != nil {
