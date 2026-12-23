@@ -400,30 +400,36 @@ func TestStatsCadence(t *testing.T) {
 
 func TestAWUploads(t *testing.T) {
 	a, _, srv, aw := pairedAgent(t)
-	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.Local)
+	base := time.Now().In(time.Local).AddDate(0, 0, -2)
+	dayStr := func(offset int) string { return base.AddDate(0, 0, offset).Format("2006-01-02") }
+	at := func(offset, h, m int) time.Time {
+		d := base.AddDate(0, 0, offset)
+		return time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, time.Local)
+	}
+	now := at(0, 10, 0)
 	a.now = func() time.Time { return now }
 	a.awOnce()
 	eq(t, "补传前三天并同步当天快照", len(srv.aws), 4)
-	eq(t, "从最早的开始", srv.aws[0]["date"], "2026-11-19")
-	eq(t, "最后一份是当天快照", srv.aws[3]["date"], "2026-11-22")
+	eq(t, "从最早的开始", srv.aws[0]["date"], dayStr(-3))
+	eq(t, "最后一份是当天快照", srv.aws[3]["date"], dayStr(0))
 	a.awOnce()
 	eq(t, "短时间内不再重复传", len(srv.aws), 4)
-	eq(t, "记下来了", loadState().AWDone["2026-11-21"] != "", true)
-	now = time.Date(2026, 11, 22, 23, 52, 0, 0, time.Local)
+	eq(t, "记下来了", loadState().AWDone[dayStr(-1)] != "", true)
+	now = at(0, 23, 52)
 	a.awOnce()
 	eq(t, "23:50 以后再传一份今天的", len(srv.aws), 5)
-	eq(t, "今天的", srv.aws[4]["date"], "2026-11-22")
+	eq(t, "今天的", srv.aws[4]["date"], dayStr(0))
 	a.awOnce()
 	eq(t, "23:50 后只传一次", len(srv.aws), 5)
-	now = time.Date(2026, 11, 23, 0, 3, 0, 0, time.Local)
+	now = at(1, 0, 3)
 	a.awOnce()
 	eq(t, "过了零点传完整的昨天并同步当天", len(srv.aws), 7)
-	eq(t, "昨天完整版", srv.aws[5]["date"], "2026-11-22")
+	eq(t, "昨天完整版", srv.aws[5]["date"], dayStr(0))
 	aw.empty = true
-	now = time.Date(2026, 11, 24, 9, 0, 0, 0, time.Local)
+	now = at(2, 9, 0)
 	a.awOnce()
 	eq(t, "没数据的一天不传、也不再试", len(srv.aws), 7)
-	eq(t, "空的也记下", loadState().AWDone["2026-11-23"], "empty")
+	eq(t, "空的也记下", loadState().AWDone[dayStr(1)], "empty")
 }
 
 func TestUIAuth(t *testing.T) {
