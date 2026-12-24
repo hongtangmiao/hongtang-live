@@ -270,11 +270,27 @@ func TestTelegramMessage(t *testing.T) {
 	c := cloneConfig(conf())
 	c.Site.Title = "今天在干嘛"
 	setConfig(c)
-	day := NewOM("date", "2026-10-28", "totals", NewOM("active_sec", 10800.0, "longest_focus_sec", 3599.9, "switches", int64(7)),
-		"categories", []any{NewOM("name", "写代码", "sec", 4000.0)}, "listened", []any{NewOM("title", "A"), NewOM("title", "B"), NewOM("title", "C"), NewOM("title", "D")})
-	msg := tgDailyMessage(dlCfg(), day, NewOM("headline", " <好> ", "question", "Q&A"))
-	want := "<b>今天在干嘛 · 2026-10-28</b>\n\n<b>&lt;好&gt;</b>\n在电脑前 3h00m · 最长专注 59m · 切换 7 次\n写代码 1h06m\n🎵 A、B、C 等 4 首\n\n<i>Q&amp;A</i>"
-	eq(t, "日报消息", msg, want)
+	day := NewOM("date", "2026-10-28", "weekday", "周三",
+		"totals", NewOM("active_sec", 10800.0, "longest_focus_sec", 3599.9, "switches", int64(7), "first", "09:00", "last", "23:30"),
+		"categories", []any{NewOM("name", "写代码", "sec", 4000.0), NewOM("name", "娱乐", "sec", 1800.0)},
+		"listened", []any{NewOM("title", "A", "artist", "X", "plays", int64(2)), NewOM("title", "B")})
+	an := NewOM("headline", " <好> ", "narrative", "### 今日重点\n第一段写了 **3 小时** 代码 <测试>\n\n第二段摸鱼喵~", "question", "Q&A")
+	msg := tgDailyMessage(dlCfg(), day, an)
+	want := strings.Join([]string{
+		"<b>今天在干嘛 · 2026-10-28 周三</b>",
+		"",
+		"<b>&lt;好&gt;</b>",
+		"在电脑前 3h00m · 最长专注 59m · 切换 7 次 · 09:00→23:30",
+		"写代码 1h06m · 娱乐 30m",
+		"🎵 A — X（2 次）、B",
+		"",
+		"<b>今日重点</b>\n第一段写了 <b>3 小时</b> 代码 &lt;测试&gt;",
+		"",
+		"第二段摸鱼喵~",
+		"",
+		"<i>Q&amp;A</i>",
+	}, "\n")
+	eq(t, "日报全文消息", msg, want)
 }
 
 func TestIngestAW(t *testing.T) {

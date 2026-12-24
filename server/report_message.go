@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 /* ---------------- Markdown（daily.to_markdown） ---------------- */
@@ -151,7 +153,30 @@ func toMarkdown(day, analysis *OM) string {
 	return strings.Join(L, "\n") + "\n"
 }
 
-/* ---------------- Telegram（plugins/telegram.py） ---------------- */
+/* ---------------- Telegram（全文排版 + 自动分段发送） ---------------- */
+
+var (
+	reMDBold    = regexp.MustCompile(`\*\*([^\n*]+?)\*\*`)
+	reMDHeading = regexp.MustCompile(`^#{1,6}\s+(.+)$`)
+)
+
+// tgRichLine：先做 HTML 转义，再安全转换行首 ### 标题与成对 **加粗**，保证标签永远合法闭合
+func tgRichLine(line string) string {
+	esc := pyHTMLEscape(line)
+	if m := reMDHeading.FindStringSubmatch(esc); m != nil {
+		inner := reMDBold.ReplaceAllString(strings.TrimSpace(m[1]), "$1")
+		return "<b>" + inner + "</b>"
+	}
+	return reMDBold.ReplaceAllString(esc, "<b>$1</b>")
+}
+
+func tgRichParagraph(para string) string {
+	lines := strings.Split(strings.ReplaceAll(para, "\r\n", "\n"), "\n")
+	for i, ln := range lines {
+		lines[i] = tgRichLine(ln)
+	}
+	return strings.Join(lines, "\n")
+}
 
 func tgFmt(sec any) string {
 	m := int64(pyF(sec)) / 60
@@ -168,53 +193,206 @@ func tgDailyMessage(cfg M, day, analysis *OM) string {
 		t = NewOM()
 	}
 	title := or(dStr(cfg, "site", "title"), "日报")
-	head := pyStrip(pyStr(orV(analysis.G("headline"), "今天没有标题")))
-	L := []string{
-		"<b>" + pyHTMLEscape(title) + " · " + pyHTMLEscape(pyStr(day.G("date"))) + "</b>",
-		"",
-		"<b>" + pyHTMLEscape(head) + "</b>",
-		"在电脑前 " + tgFmt(getOr(t, "active_sec", int64(0))) + " · 最长专注 " + tgFmt(getOr(t, "longest_focus_sec", int64(0))) +
-			" · 切换 " + pyStr(getOr(t, "switches", int64(0))) + " 次",
+	dateLine := pyStr(day.G("date"))
+	if wd := pyStrip(pyStr(day.G("weekday"))); wd != "" {
+		dateLine += " " + wd
 	}
-	cats := omList(day.G("categories"))
-	if len(cats) > 3 {
-		cats = cats[:3]
+	head := pyStrip(pyStr(orV(analysis.G("headline"), "")))
+	L := []string{"<b>" + pyHTMLEscape(title) + " · " + pyHTMLEscape(dateLine) + "</b>"}
+	if head != "" {
+		L = append(L, "", "<b>"+pyHTMLEscape(head)+"</b>")
 	}
-	if len(cats) > 0 {
+
+	statLine := "在电脑前 " + tgFmt(getOr(t, "active_sec", int64(0))) + " · 最长专注 " + tgFmt(getOr(t, "longest_focus_sec", int64(0))) +
+		" · 切换 " + pyStr(getOr(t, "switches", int64(0))) + " 次"
+	first, last := pyStrip(pyStr(getOr(t, "first", ""))), pyStrip(pyStr(getOr(t, "last", "")))
+	if first != "" && last != "" {
+		statLine += " · " + pyHTMLEscape(first) + "→" + pyHTMLEscape(last)
+	}
+	L = append(L, statLine)
+
+	if cats := omList(day.G("categories")); len(cats) > 0 {
 		var parts []string
 		for _, c := range cats {
 			parts = append(parts, pyHTMLEscape(pyStr(c.G("name")))+" "+tgFmt(c.G("sec")))
 		}
 		L = append(L, strings.Join(parts, " · "))
 	}
-	songs := omList(day.G("listened"))
-	if len(songs) > 0 {
-		var names []string
-		for i, x := range songs {
-			if i >= 3 {
+
+	if apps := omList(day.G("apps")); len(apps) > 0 {
+		var parts []string
+		for i, a := range apps {
+			if i >= 8 {
 				break
 			}
-			names = append(names, pyHTMLEscape(pyStr(getOr(x, "title", ""))))
+			parts = append(parts, pyHTMLEscape(pyStr(a.G("name")))+" "+tgFmt(a.G("sec")))
+		}
+		L = append(L, "应用："+strings.Join(parts, " · "))
+	}
+
+	if h, ok := day.G("health").(*OM); ok && pyTruthy(h) {
+		var parts []string
+		for _, k := range h.Keys() {
+			parts = append(parts, pyHTMLEscape(k)+" "+pyHTMLEscape(pyStr(h.G(k))))
+		}
+		if len(parts) > 0 {
+			L = append(L, "身体："+strings.Join(parts, " · "))
+		}
+	}
+
+	if songs := omList(day.G("listened")); len(songs) > 0 {
+		var items []string
+		for i, x := range songs {
+			if i >= 12 {
+				break
+			}
+			s := pyHTMLEscape(pyStr(getOr(x, "title", "")))
+			if ar := pyStrip(pyStr(getOr(x, "artist", ""))); ar != "" {
+				s += " — " + pyHTMLEscape(ar)
+			}
+			if pl := int64(pyF(getOr(x, "plays", int64(0)))); pl > 1 {
+				s += fmt.Sprintf("（%d 次）", pl)
+			}
+			items = append(items, s)
 		}
 		more := ""
-		if len(songs) > 3 {
-			more = fmt.Sprintf(" 等 %d 首", len(songs))
+		if len(songs) > 12 {
+			more = fmt.Sprintf(" 等共 %d 首", len(songs))
 		}
-		L = append(L, "🎵 "+strings.Join(names, "、")+more)
+		L = append(L, "🎵 "+strings.Join(items, "、")+more)
+	}
+
+	if narr := pyStrip(pyStr(orV(analysis.G("narrative"), ""))); narr != "" {
+		for _, para := range strings.Split(strings.ReplaceAll(narr, "\r\n", "\n"), "\n\n") {
+			if p := pyStrip(para); p != "" {
+				L = append(L, "", tgRichParagraph(p))
+			}
+		}
+	}
+
+	if notes := omList(analysis.G("timeline_notes")); len(notes) > 0 {
+		L = append(L, "", "<b>时间线解读</b>")
+		for _, n := range notes {
+			L = append(L, "· <code>"+pyHTMLEscape(pyStr(getOr(n, "time", "")))+"</code> "+
+				pyHTMLEscape(pyStr(getOr(n, "what", "")))+" —— "+pyHTMLEscape(pyStr(getOr(n, "note", ""))))
+		}
+	}
+	if pats := omList(analysis.G("patterns")); len(pats) > 0 {
+		L = append(L, "", "<b>模式</b>")
+		for _, p := range pats {
+			L = append(L, "· <b>"+pyHTMLEscape(pyStr(getOr(p, "pattern", "")))+"</b> "+pyHTMLEscape(pyStr(getOr(p, "evidence", ""))))
+		}
+	}
+	if leaks := omList(analysis.G("leaks")); len(leaks) > 0 {
+		L = append(L, "", "<b>时间黑洞</b>")
+		for _, x := range leaks {
+			L = append(L, "· "+pyHTMLEscape(pyStr(getOr(x, "target", "")))+"（"+itoa(int64(pyF(getOr(x, "minutes", int64(0)))))+" 分钟）："+
+				pyHTMLEscape(pyStr(getOr(x, "why", ""))))
+		}
+	}
+	if music, _ := getOr(analysis, "music", nil).(*OM); music != nil && (pyTruthy(music.G("summary")) || pyTruthy(music.G("styles")) || pyTruthy(music.G("obsession"))) {
+		L = append(L, "", "<b>今天在听什么</b>")
+		if s := pyStrip(pyStr(music.G("summary"))); s != "" {
+			L = append(L, tgRichParagraph(s))
+		}
+		if pyTruthy(music.G("styles")) {
+			var ss []string
+			for i, x := range asA(music.G("styles")) {
+				if i >= 6 {
+					break
+				}
+				ss = append(ss, pyHTMLEscape(pyStr(x)))
+			}
+			if len(ss) > 0 {
+				L = append(L, "曲风："+strings.Join(ss, "、"))
+			}
+		}
+		if ob := pyStrip(pyStr(music.G("obsession"))); ob != "" {
+			L = append(L, "最上头："+pyHTMLEscape(ob))
+		}
 	}
 	if tm := asA(analysis.G("tomorrow")); len(tm) > 0 {
 		L = append(L, "", "<b>明天可以试</b>")
-		for i, x := range tm {
-			if i >= 3 {
-				break
-			}
+		for _, x := range tm {
 			L = append(L, "· "+pyHTMLEscape(pyStr(x)))
 		}
 	}
 	if q := pyStrip(pyStr(orV(analysis.G("question"), ""))); q != "" {
 		L = append(L, "", "<i>"+pyHTMLEscape(q)+"</i>")
 	}
+	if dq := pyStrip(pyStr(orV(analysis.G("data_quality"), ""))); dq != "" {
+		L = append(L, "", "<i>数据说明："+pyHTMLEscape(dq)+"</i>")
+	}
 	return strings.Join(L, "\n")
+}
+
+// splitTGMessage：按段落/换行把长消息拆成 <= limit rune 的分片，确保全文不截断、不拆断行内 HTML 标签
+func splitTGMessage(text string, limit int) []string {
+	if limit <= 0 {
+		limit = 3900
+	}
+	if utf8.RuneCountInString(text) <= limit {
+		return []string{text}
+	}
+	var chunks []string
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			chunks = append(chunks, cur)
+			cur = ""
+		}
+	}
+	appendPiece := func(piece, sep string) {
+		if piece == "" {
+			return
+		}
+		if cur == "" {
+			if utf8.RuneCountInString(piece) <= limit {
+				cur = piece
+				return
+			}
+		} else if utf8.RuneCountInString(cur)+utf8.RuneCountInString(sep)+utf8.RuneCountInString(piece) <= limit {
+			cur += sep + piece
+			return
+		}
+		flush()
+		if utf8.RuneCountInString(piece) <= limit {
+			cur = piece
+			return
+		}
+		// 单段超长时按单行拆，单行仍超长再按字符硬拆
+		for _, ln := range strings.Split(piece, "\n") {
+			if utf8.RuneCountInString(ln) <= limit {
+				if cur == "" {
+					cur = ln
+				} else if utf8.RuneCountInString(cur)+1+utf8.RuneCountInString(ln) <= limit {
+					cur += "\n" + ln
+				} else {
+					flush()
+					cur = ln
+				}
+				continue
+			}
+			flush()
+			rs := []rune(ln)
+			for len(rs) > 0 {
+				n := limit
+				if n > len(rs) {
+					n = len(rs)
+				}
+				chunks = append(chunks, string(rs[:n]))
+				rs = rs[n:]
+			}
+		}
+	}
+	for _, para := range strings.Split(text, "\n\n") {
+		appendPiece(para, "\n\n")
+	}
+	flush()
+	if len(chunks) == 0 {
+		return []string{text}
+	}
+	return chunks
 }
 
 // orV：Python 的 (x or default)
@@ -230,16 +408,9 @@ var (
 	tgAPIBase = "https://api.telegram.org"
 )
 
-func tgSend(cfg M, text string) bool {
-	token := pyStrip(dStr(cfg, "telegram", "bot_token"))
-	chat := pyStrip(dStr(cfg, "telegram", "chat_id"))
-	if token == "" || chat == "" {
-		dlLog("telegram：未配置 bot_token 或 chat_id，跳过发送")
-		return false
-	}
-	form := url.Values{"chat_id": {chat}, "text": {runeCut(text, 3900)}, "parse_mode": {"HTML"}, "disable_web_page_preview": {"true"}}
+func tgSendOne(endpoint, token, chat, text string) bool {
+	form := url.Values{"chat_id": {chat}, "text": {text}, "parse_mode": {"HTML"}, "disable_web_page_preview": {"true"}}
 	payload := form.Encode()
-	endpoint := strings.TrimRight(tgAPIBase, "/") + "/bot" + token + "/sendMessage"
 	backoffs := []time.Duration{3 * time.Second, 6 * time.Second, 12 * time.Second}
 	for attempt := 0; attempt < 4; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -266,7 +437,6 @@ func tgSend(cfg M, text string) bool {
 		resp.Body.Close()
 		cancel()
 		if resp.StatusCode == 200 {
-			dlLog("telegram：已发送")
 			return true
 		}
 		detail := strings.ReplaceAll(runeCut(strings.TrimSpace(string(rb)), 180), token, "***")
@@ -278,6 +448,31 @@ func tgSend(cfg M, text string) bool {
 		return false
 	}
 	return false
+}
+
+func tgSend(cfg M, text string) bool {
+	token := pyStrip(dStr(cfg, "telegram", "bot_token"))
+	chat := pyStrip(dStr(cfg, "telegram", "chat_id"))
+	if token == "" || chat == "" {
+		dlLog("telegram：未配置 bot_token 或 chat_id，跳过发送")
+		return false
+	}
+	endpoint := strings.TrimRight(tgAPIBase, "/") + "/bot" + token + "/sendMessage"
+	chunks := splitTGMessage(text, 3900)
+	for i, chunk := range chunks {
+		if !tgSendOne(endpoint, token, chat, chunk) {
+			return false
+		}
+		if i+1 < len(chunks) {
+			tgSleep(300 * time.Millisecond)
+		}
+	}
+	if len(chunks) > 1 {
+		dlLog(fmt.Sprintf("telegram：已发送（共 %d 段）", len(chunks)))
+	} else {
+		dlLog("telegram：已发送")
+	}
+	return true
 }
 
 func tgOnDaily(cfg M, day, analysis *OM) bool {
@@ -317,20 +512,39 @@ func retryUnsentTelegram(maxDays int) int {
 }
 
 func tgWeeklyMessage(analysis *OM) string {
-	head := pyStr(orV(analysis.G("headline"), ""))
-	body := pyStr(orV(analysis.G("narrative"), ""))
-	var tr []string
-	for i, x := range asA(orV(analysis.G("trends"), []any{})) {
-		if i >= 4 {
-			break
-		}
-		title := ""
-		if o, ok := x.(*OM); ok {
-			title = pyStr(getOr(o, "title", ""))
-		}
-		tr = append(tr, "· "+title)
+	L := []string{"<b>周报</b>"}
+	if head := pyStrip(pyStr(orV(analysis.G("headline"), ""))); head != "" {
+		L = append(L, "", "<b>"+pyHTMLEscape(head)+"</b>")
 	}
-	return "<b>周报</b>\n\n<b>" + pyHTMLEscape(head) + "</b>\n\n" + pyHTMLEscape(body) + "\n\n" + pyHTMLEscape(strings.Join(tr, "\n"))
+	if body := pyStrip(pyStr(orV(analysis.G("narrative"), ""))); body != "" {
+		for _, para := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+			if p := pyStrip(para); p != "" {
+				L = append(L, "", tgRichParagraph(p))
+			}
+		}
+	}
+	if trends := omList(analysis.G("trends")); len(trends) > 0 {
+		L = append(L, "", "<b>趋势观察</b>")
+		for _, o := range trends {
+			title := pyStrip(pyStr(getOr(o, "title", "")))
+			detail := pyStrip(pyStr(getOr(o, "detail", "")))
+			if detail != "" {
+				L = append(L, "· <b>"+pyHTMLEscape(title)+"</b>："+pyHTMLEscape(detail))
+			} else if title != "" {
+				L = append(L, "· "+pyHTMLEscape(title))
+			}
+		}
+	}
+	if nw := asA(analysis.G("next_week")); len(nw) > 0 {
+		L = append(L, "", "<b>下周建议</b>")
+		for _, x := range nw {
+			L = append(L, "· "+pyHTMLEscape(pyStr(x)))
+		}
+	}
+	if q := pyStrip(pyStr(orV(analysis.G("question"), ""))); q != "" {
+		L = append(L, "", "<i>"+pyHTMLEscape(q)+"</i>")
+	}
+	return strings.Join(L, "\n")
 }
 
 func tgOnWeekly(cfg M, analysis *OM) {

@@ -266,3 +266,58 @@ func TestCustomPromptsAndTestGenerateAPI(t *testing.T) {
 		t.Errorf("周报预览应包含趋势观察: %q", toStr(out["markdown"]))
 	}
 }
+
+func TestTelegramFullTextAndSplitting(t *testing.T) {
+	setupDL(t, false)
+	// 1) 超长消息按段落分片且保留全文
+	p1 := strings.Repeat("甲", 2200)
+	p2 := strings.Repeat("乙", 2200)
+	p3 := strings.Repeat("丙", 1000)
+	full := p1 + "\n\n" + p2 + "\n\n" + p3
+	chunks := splitTGMessage(full, 3900)
+	eq(t, "超过 3900 字自动拆成 2 段", len(chunks), 2)
+	eq(t, "第一段完整", chunks[0], p1)
+	eq(t, "第二段合并剩余两段", chunks[1], p2+"\n\n"+p3)
+
+	// 2) tgSend 连续发送所有分片
+	var sentTexts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		sentTexts = append(sentTexts, r.FormValue("text"))
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	origBase, origSleep := tgAPIBase, tgSleep
+	tgAPIBase = srv.URL
+	tgSleep = func(time.Duration) {}
+	t.Cleanup(func() { tgAPIBase, tgSleep = origBase, origSleep })
+
+	cfg := M{"telegram": M{"bot_token": "123:tok", "chat_id": "999"}}
+	eq(t, "分段发送全部成功", tgSend(cfg, full), true)
+	eq(t, "实际发送 2 条消息", len(sentTexts), 2)
+	eq(t, "拼接后与全文一致", strings.Join(sentTexts, "\n\n"), full)
+
+	// 3) 兼容老字段与周报详情
+	day := NewOM("date", "2026-10-28", "totals", NewOM("active_sec", 3600.0),
+		"health", NewOM("睡眠时长(分钟)", 420.0), "apps", []any{NewOM("name", "VS Code", "sec", 3600.0)})
+	an := NewOM("headline", "标题", "narrative", "正文内容",
+		"timeline_notes", []any{NewOM("time", "09:00", "what", "编码", "note", "专心")},
+		"patterns", []any{NewOM("pattern", "早起", "evidence", "9点开机")},
+		"leaks", []any{NewOM("target", "x.com", "minutes", 30, "why", "摸鱼")},
+		"music", NewOM("summary", "听了很多二次元", "styles", []any{"ACG"}, "obsession", "春日影"),
+		"data_quality", "正常")
+	daily := tgDailyMessage(dlCfg(), day, an)
+	for _, want := range []string{"正文内容", "身体：睡眠时长(分钟) 420.0", "应用：VS Code 1h00m", "时间线解读", "时间黑洞", "今天在听什么", "最上头：春日影", "数据说明：正常"} {
+		if !strings.Contains(daily, want) {
+			t.Errorf("tgDailyMessage 缺少 %q:\n%s", want, daily)
+		}
+	}
+	wk := tgWeeklyMessage(NewOM("headline", "周标题", "narrative", "周正文 **重点**",
+		"trends", []any{NewOM("title", "趋势A", "detail", "连续3天")}, "question", "下周呢？"))
+	for _, want := range []string{"周正文 <b>重点</b>", "<b>趋势A</b>：连续3天", "<i>下周呢？</i>"} {
+		if !strings.Contains(wk, want) {
+			t.Errorf("tgWeeklyMessage 缺少 %q:\n%s", want, wk)
+		}
+	}
+}

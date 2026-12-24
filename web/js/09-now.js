@@ -190,7 +190,7 @@ function nwReportBody(r) {
     ${kv(t('rp_switch'), String(tt.switches || 0))}${kv(t('rp_keys'), String(tt.keys || 0))}
     ${kv(t('rp_span'), (tt.first || '—') + '–' + (tt.last || '—'))}
   </div>`;
-  const narr = String(an.narrative || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+  const narr = String(an.narrative || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
   const cats = arr(st.categories).slice(0, 8).map(c => `<span class="nw-chip">${esc(c.name)} <b>${esc(nwDur(c.sec))}</b></span>`).join('');
   const notes = ul(arr(an.timeline_notes).map(n => `<li><code>${esc(n.time || '')}</code> ${esc(n.what || '')} —— ${esc(n.note || '')}</li>`));
   const pats = ul(arr(an.patterns).map(p => `<li><b>${esc(p.pattern || '')}</b> ${esc(p.evidence || '')}</li>`));
