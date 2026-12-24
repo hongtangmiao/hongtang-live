@@ -49,6 +49,9 @@ function buildActivitySections(cfg, st, v, f, chk) {
   const set = cfg.secrets_set || {};
   const rp = st.report || {};
   const defP = rp.default_prompts || {};
+  const presets = Array.isArray(rp.prompt_presets) && rp.prompt_presets.length ? rp.prompt_presets : [
+    { id: 'whale', name: '鲸鱼娘·大肥鱼（傲娇嘴毒）', ...defP },
+  ];
   const g = (o, ...k) => k.reduce((x, y) => (x && x[y] != null ? x[y] : undefined), o);
 
   /* 日报与定时任务 */
@@ -98,19 +101,24 @@ function buildActivitySections(cfg, st, v, f, chk) {
   const weeklyPick = makeWeeklyPicker('an_weekly', g(cfg, 'analysis', 'weekly_time'));
 
   /* 日报与周报人设 / 提示词设置 */
+  const curPersona = presets.some(p => p.id === g(cfg, 'analysis', 'persona')) ? g(cfg, 'analysis', 'persona') : presets[0].id;
+  const personaSel = makeSelect('an_persona', presets.map(p => [p.id, p.name]), curPersona);
+  v.an_persona = personaSel;
+  const curPreset = () => presets.find(p => p.id === personaSel.value) || presets[0];
+
   const dpSys = f('日报系统提示词（人设与语气）', 'an_daily_sys', g(cfg, 'analysis', 'daily_system_prompt') || '', {
-    textarea: true, full: true, placeholder: '留空则使用内置默认人设',
-    hint: '用于设定日报的角色人设、称呼与行文风格；请保留「只输出 JSON」的要求。',
+    textarea: true, full: true, placeholder: '留空则跟随上方所选内置人设预设',
+    hint: '用于覆盖所选人设的角色与语气；请保留「只输出 JSON」的要求。',
   });
   const dpUsr = f('日报任务提示词（数据结构与写作要求）', 'an_daily_usr', g(cfg, 'analysis', 'daily_user_prompt') || '', {
-    textarea: true, full: true, placeholder: '留空则使用内置默认日报提示词（支持 {date} 与 {payload} 占位符）',
+    textarea: true, full: true, placeholder: '留空则跟随上方所选内置人设模板（支持 {date} 与 {payload} 占位符）',
     hint: '支持 {date}（日期）与 {payload}（活动 JSON 数据）占位符；若省略 {payload}，系统将自动附在末尾。',
   });
   const wpSys = f('周报系统提示词（人设与语气）', 'an_weekly_sys', g(cfg, 'analysis', 'weekly_system_prompt') || '', {
-    textarea: true, full: true, placeholder: '留空则使用内置默认人设',
+    textarea: true, full: true, placeholder: '留空则跟随上方所选内置人设预设',
   });
   const wpUsr = f('周报任务提示词（数据结构与写作要求）', 'an_weekly_usr', g(cfg, 'analysis', 'weekly_user_prompt') || '', {
-    textarea: true, full: true, placeholder: '留空则使用内置默认周报提示词（支持 {payload} 占位符）',
+    textarea: true, full: true, placeholder: '留空则跟随上方所选内置人设模板（支持 {payload} 占位符）',
     hint: '支持 {payload}（最近 7 天汇总 JSON）占位符；若省略 {payload}，系统将自动附在末尾。',
   });
   const hasCustomPrompt = ['daily_system_prompt', 'daily_user_prompt', 'weekly_system_prompt', 'weekly_user_prompt']
@@ -120,28 +128,30 @@ function buildActivitySections(cfg, st, v, f, chk) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
   const promptFold = h('details', { class: 'fold full' },
-    h('summary', { text: `自定义日报 / 周报人设与提示词（${hasCustomPrompt ? '已自定义' : '当前使用内置默认'}）` }),
+    h('summary', { text: `自定义日报 / 周报提示词（${hasCustomPrompt ? '已自定义覆盖' : '跟随上方预设'}）` }),
     h('div', { class: 'grid' },
       h('div', { class: 'full row' },
-        h('button', { type: 'button', class: 'small', text: '载入默认日报提示词', onclick: () => {
-          setValAndDirty(v.an_daily_sys, defP.daily_system || '');
-          setValAndDirty(v.an_daily_usr, defP.daily_user || '');
-          toast('已载入内置日报默认模板，修改后点击底部保存生效');
+        h('button', { type: 'button', class: 'small', text: '载入当前人设日报模板', onclick: () => {
+          const p = curPreset();
+          setValAndDirty(v.an_daily_sys, p.daily_system || '');
+          setValAndDirty(v.an_daily_usr, p.daily_user || '');
+          toast(`已载入「${p.name}」日报模板，修改后点击底部保存生效`);
         } }),
-        h('button', { type: 'button', class: 'small', text: '恢复日报默认', onclick: () => {
+        h('button', { type: 'button', class: 'small', text: '恢复日报跟随预设', onclick: () => {
           setValAndDirty(v.an_daily_sys, '');
           setValAndDirty(v.an_daily_usr, '');
-          toast('已清空日报自定义提示词，保存后将恢复内置默认');
+          toast('已清空日报自定义覆盖，保存后将跟随上方人设预设');
         } }),
-        h('button', { type: 'button', class: 'small', text: '载入默认周报提示词', onclick: () => {
-          setValAndDirty(v.an_weekly_sys, defP.weekly_system || '');
-          setValAndDirty(v.an_weekly_usr, defP.weekly_user || '');
-          toast('已载入内置周报默认模板，修改后点击底部保存生效');
+        h('button', { type: 'button', class: 'small', text: '载入当前人设周报模板', onclick: () => {
+          const p = curPreset();
+          setValAndDirty(v.an_weekly_sys, p.weekly_system || '');
+          setValAndDirty(v.an_weekly_usr, p.weekly_user || '');
+          toast(`已载入「${p.name}」周报模板，修改后点击底部保存生效`);
         } }),
-        h('button', { type: 'button', class: 'small', text: '恢复周报默认', onclick: () => {
+        h('button', { type: 'button', class: 'small', text: '恢复周报跟随预设', onclick: () => {
           setValAndDirty(v.an_weekly_sys, '');
           setValAndDirty(v.an_weekly_usr, '');
-          toast('已清空周报自定义提示词，保存后将恢复内置默认');
+          toast('已清空周报自定义覆盖，保存后将跟随上方人设预设');
         } })),
       dpSys, dpUsr, wpSys, wpUsr));
 
@@ -212,6 +222,8 @@ function buildActivitySections(cfg, st, v, f, chk) {
         h('div', { class: 'hint', text: '默认 00:10，等待零点后完整数据上传完成再生成' })),
       h('div', {}, h('label', { text: '周报生成时间（每周）' }), weeklyPick.el,
         h('div', { class: 'hint', text: '默认周一 00:40，汇总最近 7 天日报数据' })),
+      h('div', { class: 'full' }, h('label', { for: 'an_persona', text: 'AI 人设预设' }), personaSel,
+        h('div', { class: 'hint', text: '切换后自动使用对应内置日报与周报提示词；若下方填写了自定义提示词，将优先使用自定义内容。' })),
       promptFold,
       h('div', { class: 'full' }, chk('启用 Telegram 推送', 'tg_on', g(cfg, 'telegram', 'enabled')), ' ',
         chk('推送日报', 'tg_daily', g(cfg, 'telegram', 'send_daily')), ' ', chk('推送周报', 'tg_weekly', g(cfg, 'telegram', 'send_weekly'))),
@@ -263,7 +275,7 @@ function buildActivitySections(cfg, st, v, f, chk) {
     const num = id => Number(v[id].value) || 0;
     return {
       analysis: {
-        enabled: v.an_on.checked, provider: v.an_provider.value,
+        enabled: v.an_on.checked, provider: v.an_provider.value, persona: v.an_persona.value,
         api_base: v.an_base.value, model: v.an_model.value,
         gemini_api_base: v.an_gem_base.value, gemini_model: v.an_gem_model.value,
         daily_system_prompt: v.an_daily_sys.value, daily_user_prompt: v.an_daily_usr.value,

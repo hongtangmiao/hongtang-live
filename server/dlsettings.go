@@ -84,7 +84,7 @@ func reportStatus() M {
 	return M{
 		"inbox": len(inbox), "failed": len(failed), "unsent_tg": len(listUnsentDailyReports(3)),
 		"last_report": last, "busy": busy, "status_texts_error": statusTextsErr(),
-		"default_prompts": defaultPromptsMap(),
+		"default_prompts": defaultPromptsMap(), "prompt_presets": promptPresetsPayload(),
 	}
 }
 
@@ -92,6 +92,7 @@ type activityPatch struct {
 	Analysis *struct {
 		Enabled            bool    `json:"enabled"`
 		Provider           string  `json:"provider"`
+		Persona            *string `json:"persona"`
 		APIBase            string  `json:"api_base"`
 		Model              string  `json:"model"`
 		GeminiAPIBase      *string `json:"gemini_api_base"`
@@ -188,6 +189,13 @@ func applyActivityPatch(c *Config, p *configPatch) error {
 		if provider != "openai" && provider != "gemini" {
 			return errors.New("AI 接口类型仅支持 openai 或 gemini")
 		}
+		persona := normalizePersona(dStr(d, "analysis", "persona"))
+		if a.Persona != nil {
+			if !isValidPersona(*a.Persona) {
+				return errors.New("AI 人设预设仅支持 whale 或 gemini_neko")
+			}
+			persona = normalizePersona(*a.Persona)
+		}
 		base, e := httpURL(a.APIBase, "OpenAI 接口地址")
 		if e != nil {
 			return e
@@ -243,7 +251,7 @@ func applyActivityPatch(c *Config, p *configPatch) error {
 			}
 		}
 		for k, v := range map[string]any{
-			"enabled": a.Enabled, "provider": provider,
+			"enabled": a.Enabled, "provider": provider, "persona": persona,
 			"api_base": or(base, defaultOpenAIBase), "model": or(model, defaultOpenAIModel),
 			"gemini_api_base": or(gemBase, defaultGeminiBase), "gemini_model": or(gemModel, defaultGeminiModel),
 			"max_output_tokens": float64(a.MaxOutputTokens), "temperature": a.Temperature,

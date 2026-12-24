@@ -321,3 +321,50 @@ func TestTelegramFullTextAndSplitting(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonaPresetSwitching(t *testing.T) {
+	setupDL(t, false)
+	// 默认预设为 whale
+	sys, usr := dailyPrompts(dlCfg(), "2026-12-24", `{"a":1}`)
+	if !strings.Contains(sys, "鲸鱼娘") || !strings.Contains(usr, "鲸鱼娘") {
+		t.Errorf("默认日报应为鲸鱼娘人设: %q", sys)
+	}
+	// 通过配置 patch 切到 gemini_neko
+	c := cloneConfig(conf())
+	var p configPatch
+	if err := json.Unmarshal([]byte(`{"config":{"analysis":{"enabled":true,"provider":"gemini","persona":"gemini_neko","api_base":"https://api.deepseek.com","model":"deepseek-chat","max_output_tokens":8000,"temperature":0.7,"daily_time":"00:10","weekly_time":"Mon 00:40"}}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyPatch(c, &p); err != nil {
+		t.Fatal(err)
+	}
+	setConfig(c)
+	eq(t, "配置保存 persona", dStr(dlCfg(), "analysis", "persona"), "gemini_neko")
+
+	dSys, dUsr := dailyPrompts(dlCfg(), "2026-12-24", `{"a":1}`)
+	if !strings.Contains(dSys, "Gemini 猫猫") || !strings.Contains(dUsr, "Gemini 猫猫") {
+		t.Errorf("切换后日报应为 Gemini 猫猫: %q", dSys)
+	}
+	wSys, wUsr := weeklyPrompts(dlCfg(), `{"days":[]}`)
+	if !strings.Contains(wSys, "Gemini 猫猫") || !strings.Contains(wUsr, "Gemini 猫猫") {
+		t.Errorf("切换后周报应为 Gemini 猫猫: %q", wSys)
+	}
+
+	// 自定义提示词仍优先覆盖预设
+	cfgCustom := deepCopyM(dlCfg()).(map[string]any)
+	setPath(cfgCustom, []string{"analysis", "daily_system_prompt"}, "自定义覆盖人设")
+	ovSys, _ := dailyPrompts(cfgCustom, "2026-12-24", `{}`)
+	eq(t, "自定义提示词覆盖预设", ovSys, "自定义覆盖人设")
+
+	// reportStatus 下发完整预设列表
+	presets := asA(reportStatus()["prompt_presets"])
+	eq(t, "内置预设数量", len(presets), 2)
+	eq(t, "第二个预设为 gemini_neko", toStr(asM(presets[1])["id"]), "gemini_neko")
+
+	// 非法 persona 应报错
+	var bad configPatch
+	_ = json.Unmarshal([]byte(`{"config":{"analysis":{"enabled":true,"provider":"openai","persona":"unknown_cat","api_base":"https://api.deepseek.com","model":"deepseek-chat","max_output_tokens":8000,"temperature":0.5,"daily_time":"00:10","weekly_time":"Mon 00:40"}}}`), &bad)
+	if err := applyPatch(cloneConfig(conf()), &bad); err == nil {
+		t.Error("非法 persona 应返回错误")
+	}
+}

@@ -11,7 +11,7 @@ import (
  */
 
 const dlDefaultsJSON = `{
- "analysis": {"enabled": true, "provider": "openai", "api_base": "https://api.deepseek.com", "api_key": "", "model": "deepseek-chat",
+ "analysis": {"enabled": true, "provider": "openai", "persona": "whale", "api_base": "https://api.deepseek.com", "api_key": "", "model": "deepseek-chat",
    "gemini_api_base": "https://generativelanguage.googleapis.com", "gemini_api_key": "", "gemini_model": "gemini-2.5-flash",
    "daily_system_prompt": "", "daily_user_prompt": "", "weekly_system_prompt": "", "weekly_user_prompt": "",
    "max_output_tokens": 8000, "temperature": 0.5, "timeout_sec": 240, "daily_time": "00:10", "weekly_time": "Mon 00:40"},
@@ -115,6 +115,7 @@ func normalizeActivityMap(d M) M {
 			p = "openai"
 		}
 		an["provider"] = p
+		an["persona"] = normalizePersona(toStr(an["persona"]))
 		base := strings.ToLower(toStr(an["api_base"]))
 		if toStr(an["model"]) == "deepseek-flash" && (base == "" || strings.Contains(base, "deepseek.com")) {
 			an["model"] = "deepseek-chat"
