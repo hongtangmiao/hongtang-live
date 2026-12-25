@@ -172,10 +172,21 @@ func buildDay(export M, cfg M, blocklist []string) *OM {
 	redacted := 0.0
 	for _, sg := range merged {
 		dur := pySeconds(sg.e.Sub(sg.s))
-		if rules.blocked(sg.title, sg.domain) {
+		if rules.isSecret(sg.app, sg.title, sg.domain) {
+			redacted += dur
+			sg.app = "私密应用"
+			sg.title = "[已屏蔽]"
+			sg.domain = ""
+			sg.cat = "私密"
+			sg.dur = dur
+			continue
+		}
+		if rules.blocked(sg.app, sg.title, sg.domain) {
 			redacted += dur
 			sg.title = "[已屏蔽]"
 			sg.domain = ""
+		} else if rules.hideTitle(sg.app, sg.title) {
+			sg.title = ""
 		}
 		sg.cat = rules.category(sg.app, sg.title, sg.domain)
 		sg.dur = dur

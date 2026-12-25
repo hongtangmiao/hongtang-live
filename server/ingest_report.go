@@ -56,14 +56,15 @@ func ingestLive(p M, host, name string) (M, *ingestErr) {
 	}
 	p["host"] = host
 	setHostIdle(host, false)
-	s := buildSample(dlCfg(), p)
-	if err := addSample(s, dInt(dlCfg(), 120, "live", "segment_gap_sec")); err != nil {
+	cfg := dlCfg()
+	s := buildSample(cfg, p)
+	if err := addSample(s, dInt(cfg, 120, "live", "segment_gap_sec")); err != nil {
 		logErr("add_sample", err)
 		return nil, &ingestErr{500, "写入失败"}
 	}
 	if s.URL != "" {
-		if lk, _ := liveKey(s.URL); lk != "" {
-			logErr("upsert_live", upsertLive(lk, s.Label, s.URL, s.TS))
+		if lk, _ := liveKey(s.URL); lk != "" && (lk != "live:youtube.com" || dTruthy(cfg, "live", "public_show_title")) {
+			logErr("upsert_live", upsertLive(lk, s.Label, sanitizePublicURL(s.URL), s.TS))
 		}
 	}
 	stored := applyMusic(p, s.Day, s.TS)

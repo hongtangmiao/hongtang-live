@@ -200,8 +200,10 @@ func pickDomain(s, e time.Time, web []webSeg) string {
 /* ---------------- 规则（分类 + 黑名单，re.M） ---------------- */
 
 type aggRules struct {
-	cats  []aggCat
-	block []*regexp2.Regexp
+	cats          []aggCat
+	block         []*regexp2.Regexp
+	secretApps    []string
+	hideTitleApps []string
 }
 
 type aggCat struct {
@@ -242,7 +244,23 @@ func newAggRules(cfg M, blocklist []string) *aggRules {
 			r.block = append(r.block, re)
 		}
 	}
+	r.secretApps = dList(cfg, "privacy", "secret_apps")
+	r.hideTitleApps = dList(cfg, "privacy", "hide_title_apps")
 	return r
+}
+
+func (r *aggRules) isSecret(app, title, domain string) bool {
+	if len(r.secretApps) == 0 {
+		return false
+	}
+	return hitAny(r.secretApps, app+" "+title+" "+domain)
+}
+
+func (r *aggRules) hideTitle(app, title string) bool {
+	if len(r.hideTitleApps) == 0 {
+		return false
+	}
+	return hitAny(r.hideTitleApps, app) || hitAny(r.hideTitleApps, title)
 }
 
 func (r *aggRules) blocked(texts ...string) bool {

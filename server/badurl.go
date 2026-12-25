@@ -27,21 +27,30 @@ func (l badURLListener) Accept() (net.Conn, error) {
 
 type peekConn struct {
 	net.Conn
-	br      *bufio.Reader
-	checked bool
+	br           *bufio.Reader
+	checked      bool
+	readDeadline time.Time
+}
+
+func (c *peekConn) SetReadDeadline(t time.Time) error {
+	c.readDeadline = t
+	return c.Conn.SetReadDeadline(t)
 }
 
 func (c *peekConn) Read(p []byte) (int, error) {
 	if !c.checked {
 		c.checked = true
-		_ = c.Conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+		if c.readDeadline.IsZero() {
+			_ = c.Conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+		}
 		line, err := c.br.Peek(c.br.Buffered())
 		if len(line) == 0 || bytes.IndexByte(line, '\n') < 0 {
 			if _, e := c.br.Peek(1); e == nil { // 至少等到第一批数据
 				line, _ = c.br.Peek(c.br.Buffered())
 			}
 		}
-		_ = c.Conn.SetReadDeadline(time.Time{})
+		// 恢复 http.Server 原本设置的 ReadHeaderTimeout 截止时间，绝不清零导致 Slowloris
+		_ = c.Conn.SetReadDeadline(c.readDeadline)
 		if i := bytes.IndexByte(line, '\n'); i > 0 {
 			f := strings.Fields(string(line[:i]))
 			if len(f) >= 2 && strings.HasPrefix(f[1], "/") {

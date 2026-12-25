@@ -371,7 +371,7 @@ func shortTitle(title string) string {
 	return short
 }
 
-// netlocOf 近似 Python urlparse(url).netloc（小写，去掉 www.）
+// domainOf：提取 URL 主机名（小写，去掉 www.；绝不保留 user:pass@ 凭据）
 func domainOf(raw string) string {
 	if raw == "" {
 		return ""
@@ -380,11 +380,7 @@ func domainOf(raw string) string {
 	if err != nil {
 		return ""
 	}
-	h := u.Host
-	if u.User != nil {
-		h = u.User.String() + "@" + h
-	}
-	h = strings.ToLower(h)
+	h := strings.ToLower(u.Host)
 	return strings.TrimPrefix(h, "www.")
 }
 
@@ -400,7 +396,7 @@ func describe(cfg M, app, title, rawURL string) described {
 	}
 	showTitle := dTruthy(cfg, "live", "public_show_title")
 	hide := dList(cfg, "privacy", "hide_title_apps")
-	if hitAny(dList(cfg, "privacy", "secret_apps"), app+" "+title) {
+	if hitAny(dList(cfg, "privacy", "secret_apps"), app+" "+title+" "+rawURL) {
 		lbl := or(statusText("", "私密应用", "", false), "私密应用")
 		return described{Label: lbl, Cat: "私密", Secret: true, Plain: lbl}
 	}
@@ -423,7 +419,7 @@ func describe(cfg M, app, title, rawURL string) described {
 	if isBrowser(cfg, app) {
 		dom := domainOf(rawURL)
 		plain := "在用 " + name
-		if showTitle && !hitAny(hide, app) && title != "" {
+		if showTitle && !hitAny(hide, app) && !hitAny(hide, title) && title != "" {
 			return described{Label: name + "：" + shortTitle(title), Cat: cat, Title: title, Plain: plain}
 		}
 		if dom != "" {
@@ -446,7 +442,7 @@ func describe(cfg M, app, title, rawURL string) described {
 		guess := ""
 		if len(parts) > 1 {
 			guess = parts[len(parts)-1]
-		} else if len(parts) == 1 {
+		} else if len(parts) == 1 && !hitAny(hide, title) {
 			guess = parts[0]
 		}
 		guess = runeCut(guess, 30)
@@ -544,8 +540,12 @@ func buildSample(cfg M, p M) sample {
 	if dTruthy(cfg, "live", "public_show_title") {
 		keep = d.Title
 	}
+	keepURL := rawURL
+	if d.Secret {
+		keepURL = ""
+	}
 	return sample{Day: ts.Format("2006-01-02"), TS: isoSec(ts), Host: host, App: appKey(app), Label: d.Label,
-		LabelPlain: or(d.Plain, d.Label), Cat: d.Cat, Title: keep, URL: rawURL}
+		LabelPlain: or(d.Plain, d.Label), Cat: d.Cat, Title: keep, URL: keepURL}
 }
 
 var phoneHints = []struct{ prefix, word string }{

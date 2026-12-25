@@ -1,6 +1,7 @@
 # hongtang-live：个人状态页 + 数字生活日报
 # 构建：deploy/build-image.sh（上下文里只放二进制和 web/，不会把 data/ 里的密钥打进镜像）
 FROM alpine:latest
+RUN apk add --no-cache ca-certificates tzdata
 COPY hongtang-live /app/hongtang-live
 COPY web /app/web
 WORKDIR /app

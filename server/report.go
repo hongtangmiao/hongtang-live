@@ -223,7 +223,11 @@ func healthBrief(day string) *OM {
 	if db == nil {
 		return out
 	}
-	rows, err := db.Query("SELECT metric, value FROM health_metrics WHERE ts >= ? AND ts <= ? ORDER BY ts ASC", day+"T00:00:00", day+"T23:59:59")
+	endBound := day + "T23:59:59Z"
+	if dt, err := time.Parse("2006-01-02", day); err == nil {
+		endBound = dt.AddDate(0, 0, 1).Format("2006-01-02") + "T00:00:00"
+	}
+	rows, err := db.Query("SELECT metric, value FROM health_metrics WHERE ts >= ? AND ts < ? ORDER BY ts ASC", day+"T00:00:00", endBound)
 	if err != nil {
 		return out
 	}

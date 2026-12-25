@@ -294,6 +294,24 @@ type upResp struct {
 	text   string
 }
 
+// safeUpstreamErr：剥离 *url.Error 中携带的完整 URL（含 cookie 查询串与内网地址）
+func safeUpstreamErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if ue.Timeout() {
+			return errors.New("upstream timeout")
+		}
+		if ue.Err != nil {
+			return errors.New(ue.Op + " failed: " + ue.Err.Error())
+		}
+		return errors.New("upstream request failed")
+	}
+	return err
+}
+
 func upstream(p, search, method, body string) (upResp, error) {
 	base := conf().NetEase.API
 	if base == "" {
@@ -316,7 +334,7 @@ func upstream(p, search, method, body string) (upResp, error) {
 		req, err := http.NewRequestWithContext(ctx, method, u, rd)
 		if err != nil {
 			cancel()
-			return upResp{}, err
+			return upResp{}, safeUpstreamErr(err)
 		}
 		req.Header.Set("User-Agent", "hongtang-live/1.0")
 		req.Header.Set("Accept", "application/json")
@@ -344,7 +362,7 @@ func upstream(p, search, method, body string) (upResp, error) {
 			time.Sleep(time.Duration(350*(attempt+1)) * time.Millisecond)
 		}
 	}
-	return upResp{}, lastErr
+	return upResp{}, safeUpstreamErr(lastErr)
 }
 
 func fetchAccount(cookie string) any {
@@ -446,12 +464,16 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 已经绑过账号时，只有管理员或带对 bind_key 才能重新绑定或拉取二维码，避免被访客顶掉或滥用上游
-	if (isLogin || p == "qr") && ownerExists() && !isAdmin(r) {
+	// 登录 / 拉取二维码必须由管理员或携带正确 bind_key 发起（无论是否已绑定，防止未绑定时被公网匿名抢注）
+	if (isLogin || p == "qr") && !isAdmin(r) {
 		bk := conf().NetEase.BindKey
 		key := r.URL.Query().Get("bind_key")
 		if bk == "" || subtle.ConstantTimeCompare([]byte(key), []byte(bk)) != 1 {
-			writeJSON(w, 403, M{"ok": false, "error": "already bound", "bound": true})
+			msg := "admin login required"
+			if ownerExists() {
+				msg = "already bound"
+			}
+			writeJSON(w, 403, M{"ok": false, "error": msg, "bound": ownerExists()})
 			return
 		}
 	}
@@ -522,7 +544,12 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 			var merr error
 			snap, merr = nsMiss(p, params, useCookie)
 			if merr != nil {
-				writeJSON(w, 502, M{"ok": false, "error": "upstream: " + merr.Error()})
+				var ce *neCodeErr
+				if errors.As(merr, &ce) {
+					writeJSON(w, 502, M{"ok": false, "error": ce.Error()})
+				} else {
+					writeJSON(w, 502, M{"ok": false, "error": "upstream unavailable"})
+				}
 				return
 			}
 		}
@@ -547,7 +574,7 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		resp, err = upstream(p, qsMap(params), "", "")
 	}
 	if err != nil {
-		writeJSON(w, 504, M{"ok": false, "error": err.Error()})
+		writeJSON(w, 504, M{"ok": false, "error": "upstream unavailable"})
 		return
 	}
 	var data any
@@ -585,6 +612,8 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 	if p == "logout" {
 		if !s.owner {
 			s.set("", nil)
+		}
+		if isAdmin(r) {
 			clearOwner()
 		}
 		qrMu.Lock()

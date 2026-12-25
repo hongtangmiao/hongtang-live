@@ -258,7 +258,37 @@ func (l *limiter) hit(key string, n int, win time.Duration) bool {
 	}
 	l.m[key] = append(keep, now)
 	if len(l.m) > 5000 {
-		l.m = map[string][]time.Time{}
+		for k, list := range l.m {
+			kkeep := list[:0]
+			for _, t := range list {
+				if now.Sub(t) < win {
+					kkeep = append(kkeep, t)
+				}
+			}
+			if len(kkeep) == 0 {
+				delete(l.m, k)
+			} else {
+				l.m[k] = kkeep
+			}
+		}
+		for len(l.m) > 5000 {
+			var victimK string
+			var victimN int
+			var victimT time.Time
+			for k, list := range l.m {
+				if k == key {
+					continue
+				}
+				last := list[len(list)-1]
+				if victimK == "" || len(list) < victimN || (len(list) == victimN && last.Before(victimT)) {
+					victimK, victimN, victimT = k, len(list), last
+				}
+			}
+			if victimK == "" {
+				break
+			}
+			delete(l.m, victimK)
+		}
 	}
 	return true
 }

@@ -178,9 +178,6 @@ func liveKey(raw string) (string, string) {
 		return "", ""
 	}
 	host := strings.ToLower(u.Host)
-	if u.User != nil {
-		host = strings.ToLower(u.User.String() + "@" + u.Host)
-	}
 	if host == "" {
 		return "", ""
 	}
@@ -191,6 +188,29 @@ func liveKey(raw string) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+// sanitizePublicURL：剥离 URL 中的 user:pass@ 凭据与多余敏感 query 参数
+func sanitizePublicURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	u.User = nil
+	u.Fragment = ""
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	if host == "youtube.com" {
+		if v := u.Query().Get("v"); v != "" {
+			q := url.Values{}
+			q.Set("v", v)
+			u.RawQuery = q.Encode()
+		} else {
+			u.RawQuery = ""
+		}
+	} else {
+		u.RawQuery = ""
+	}
+	return u.String()
 }
 
 func buildMedia() []M {

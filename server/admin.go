@@ -21,13 +21,14 @@ import (
 /* ---------------- 管理员：密码 / 登录 cookie / 首次设置码 ---------------- */
 
 const (
-	adminCookie   = "hl_admin"
-	adminTTL      = 30 * 24 * time.Hour
-	pbkdf2Rounds  = 200_000
-	minPassword   = 8
-	loginWindow   = 10 * time.Minute
-	loginMaxFails = 10
-	loginMaxIPs   = 4096
+	adminCookie         = "hl_admin"
+	adminTTL            = 30 * 24 * time.Hour
+	pbkdf2Rounds        = 200_000
+	minPassword         = 8
+	loginWindow         = 10 * time.Minute
+	loginMaxFails       = 10
+	loginGlobalMaxFails = 50
+	loginMaxIPs         = 4096
 )
 
 // hashPassword：pbkdf2_sha256$轮数$盐$十六进制哈希
@@ -135,8 +136,9 @@ func clearAdminCookie(w http.ResponseWriter, r *http.Request) {
 /* 登录限流：同一 IP 10 分钟内失败 10 次就先停一停（只清自己 IP 的记录） */
 
 var (
-	failMu sync.Mutex
-	fails  = map[string][]time.Time{}
+	failMu      sync.Mutex
+	fails       = map[string][]time.Time{}
+	globalFails []time.Time
 )
 
 func isPrivateIP(s string) bool {
@@ -144,15 +146,19 @@ func isPrivateIP(s string) bool {
 	return ip != nil && (ip.IsPrivate() || ip.IsLoopback())
 }
 
-// clientIP：只有连接本身来自内网（反代 / cloudflared / docker 网关）才看转发头
+// clientIP：只有连接本身来自内网（反代 / cloudflared / docker 网关）才看转发头；
+// 优先信任反代覆写的 X-Real-IP，仅在无 X-Real-IP 且带 Cf-Ray 时再看 CF-Connecting-IP，避免伪造头绕过限流。
 func clientIP(r *http.Request) string {
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		peer = r.RemoteAddr
 	}
 	if isPrivateIP(peer) {
-		for _, h := range []string{"CF-Connecting-IP", "X-Real-IP"} {
-			if v := strings.TrimSpace(r.Header.Get(h)); v != "" && net.ParseIP(v) != nil {
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" && net.ParseIP(v) != nil {
+			return v
+		}
+		if strings.TrimSpace(r.Header.Get("Cf-Ray")) != "" {
+			if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" && net.ParseIP(v) != nil {
 				return v
 			}
 		}
@@ -194,6 +200,16 @@ func loginBlocked(ip string) int {
 	failMu.Lock()
 	defer failMu.Unlock()
 	now := time.Now()
+	gkeep := globalFails[:0]
+	for _, t := range globalFails {
+		if now.Sub(t) < loginWindow {
+			gkeep = append(gkeep, t)
+		}
+	}
+	globalFails = gkeep
+	if len(gkeep) >= loginGlobalMaxFails {
+		return int(loginWindow.Seconds()-now.Sub(gkeep[0]).Seconds()) + 1
+	}
 	list, ok := fails[ip]
 	if !ok {
 		return 0
@@ -222,6 +238,7 @@ func loginFailed(ip string) {
 		pruneFailsLocked(now)
 	}
 	fails[ip] = append(fails[ip], now)
+	globalFails = append(globalFails, now)
 	n := len(fails[ip])
 	failMu.Unlock()
 	time.Sleep(time.Duration(minInt(n, 8)) * 250 * time.Millisecond) // 越错越慢

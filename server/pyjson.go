@@ -633,6 +633,9 @@ func pyDomain(raw string) string {
 	if !ok {
 		return ""
 	}
+	if at := strings.LastIndexByte(h, '@'); at >= 0 {
+		h = h[at+1:]
+	}
 	h = strings.ToLower(h)
 	return strings.TrimPrefix(h, "www.")
 }
