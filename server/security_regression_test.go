@@ -358,21 +358,57 @@ func TestStaticSecurityHeaders(t *testing.T) {
 }
 
 func TestVideosWallRefreshCooldown(t *testing.T) {
+	origCfg := conf()
 	wallMu.Lock()
 	origData, origAt, origForceAt := wallData, wallAt, wallForceAt
-	wallData = M{"ok": true, "sentinel": "cached"}
-	wallAt = time.Now()
-	wallForceAt = time.Now()
+	wallData, wallAt, wallForceAt = nil, time.Time{}, time.Time{}
 	wallMu.Unlock()
 	defer func() {
+		setConfig(origCfg)
 		wallMu.Lock()
 		wallData, wallAt, wallForceAt = origData, origAt, origForceAt
 		wallMu.Unlock()
 	}()
 
-	got := getWall(true)
-	if got["sentinel"] != "cached" {
-		t.Fatalf("getWall(true) during cooldown did not return cached data: %v", got)
+	var hits atomic.Int32
+	mockJF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/Users"):
+			_, _ = w.Write([]byte(`[{"Id":"u1","Name":"tester"}]`))
+		default:
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"item00001","Name":"Demo Anime","RecursiveItemCount":12,"UserData":{"Played":true,"UnplayedItemCount":0}}]}`))
+		}
+	}))
+	defer mockJF.Close()
+
+	c := cloneConfig(origCfg)
+	c.Bangumi.User = ""
+	c.Jellyfin.URL = mockJF.URL
+	c.Jellyfin.Key = "jf-test-key"
+	c.Jellyfin.User = "tester"
+	setConfig(c)
+
+	// 第一次 ?refresh=1 走真实 HTTP 路由命中上游并缓存
+	rec1 := httptest.NewRecorder()
+	route(rec1, httptest.NewRequest("GET", "http://example.com/api/videos/wall?refresh=1", nil))
+	if rec1.Code != 200 {
+		t.Fatalf("first refresh status = %d: %s", rec1.Code, rec1.Body.String())
+	}
+	firstHits := hits.Load()
+	if firstHits == 0 {
+		t.Fatal("expected first /api/videos/wall?refresh=1 to query upstream")
+	}
+
+	// 冷却期内第二次 ?refresh=1 必须命中缓存，不能穿透到上游
+	rec2 := httptest.NewRecorder()
+	route(rec2, httptest.NewRequest("GET", "http://example.com/api/videos/wall?refresh=1", nil))
+	if rec2.Code != 200 {
+		t.Fatalf("second refresh status = %d", rec2.Code)
+	}
+	if hits.Load() != firstHits {
+		t.Fatalf("refresh during cooldown penetrated upstream: hits %d -> %d", firstHits, hits.Load())
 	}
 }
 

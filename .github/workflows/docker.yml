@@ -31,11 +31,31 @@ jobs:
             server/go.sum
             agent/go.sum
 
-      - name: Check gofmt, go vet, and unit tests (server)
+      - name: Check tracked text file sizes (<= 20 KB)
+        run: |
+          set -euo pipefail
+          LIMIT=20000
+          BASELINE="scripts/hooks/size-baseline.txt"
+          fail=0
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              go.sum|*/go.sum|*.lock|*-lock.json|*.min.js|*.min.css|web/stats.js) continue ;;
+              dist/*|*/dist/*|build/*|*/build/*|bin/*) continue ;;
+              *.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.ttf|*.otf|*.jar|*.exe|*.zip|*.gz) continue ;;
+            esac
+            size=$(wc -c < "$f")
+            [ "$size" -le "$LIMIT" ] && continue
+            base=$(awk -v p="$f" '$2 == p { print $1 }' "$BASELINE" 2>/dev/null || true)
+            if [ -n "$base" ] && [ "$size" -le "$base" ]; then continue; fi
+            echo "::error file=$f::$f is $size bytes (limit $LIMIT, baseline ${base:-none})"
+            fail=1
+          done < <(git -c core.quotepath=false ls-files -z)
+          exit "$fail"
+
+      - name: Check gofmt, go vet, and unit tests with -race (server)
         working-directory: server
         env:
           TZ: Asia/Shanghai
-          CGO_ENABLED: "0"
         run: |
           bad="$(gofmt -l .)"
           if [ -n "$bad" ]; then
@@ -43,14 +63,13 @@ jobs:
             echo "$bad"
             exit 1
           fi
-          go vet ./...
-          go test -count=1 ./...
+          CGO_ENABLED=0 go vet ./...
+          CGO_ENABLED=1 go test -race -count=1 ./...
 
-      - name: Check gofmt, go vet, and unit tests (agent)
+      - name: Check gofmt, go vet, and unit tests with -race (agent)
         working-directory: agent
         env:
           TZ: Asia/Shanghai
-          CGO_ENABLED: "0"
         run: |
           bad="$(gofmt -l .)"
           if [ -n "$bad" ]; then
@@ -58,10 +77,10 @@ jobs:
             echo "$bad"
             exit 1
           fi
-          GOOS=linux go vet ./...
-          GOOS=windows go vet ./...
-          GOOS=linux go test -count=1 ./...
-          GOOS=windows go test -c -o /dev/null .
+          CGO_ENABLED=0 GOOS=linux go vet ./...
+          CGO_ENABLED=0 GOOS=windows go vet ./...
+          CGO_ENABLED=1 GOOS=linux go test -race -count=1 ./...
+          CGO_ENABLED=0 GOOS=windows go test -c -o /dev/null .
 
   e2e:
     name: Playwright E2E (pages & admin)
