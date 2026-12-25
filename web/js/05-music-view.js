@@ -90,7 +90,7 @@ function mxColRecent(st) {
   const today = h.today_rows || [];
   return `
   <section class="mx-col">
-    <a class="mx-src" href="${st.prof ? 'https://music.163.com/#/user/home?id=' + st.prof.userId : 'https://music.163.com/'}"
+    <a class="mx-src" href="${st.prof ? 'https://music.163.com/#/user/home?id=' + encodeURIComponent(st.prof.userId) : 'https://music.163.com/'}"
        target="_blank" rel="noreferrer">
       ${t('mx_src_ne')}${st.prof ? ' (' + esc(st.prof.nickname || '') + ')' : ''}${ICON.external}
     </a>
@@ -157,7 +157,7 @@ function mxColRank(st) {
   const maxPlays = rows.length ? rows[0].plays : 1;
   const first = rows[0];
   const srcHref = isNeSource
-    ? (st.prof ? 'https://music.163.com/#/user/songs/rank?id=' + st.prof.userId : 'https://music.163.com/')
+    ? (st.prof ? 'https://music.163.com/#/user/songs/rank?id=' + encodeURIComponent(st.prof.userId) : 'https://music.163.com/')
     : '#now';
   const srcLabel = isNeSource ? t('mx_src_ne') : t('mx_src_local');
 
@@ -186,7 +186,7 @@ function mxColRank(st) {
           <span class="n">${i + 1}</span>
           ${mxThumb(r.cover ? pic(r.cover, 80) : '')}
           <div class="b">
-            <div class="t">${esc(r.title)}<em>${r.plays} ${t('mx_times')}</em></div>
+            <div class="t">${esc(r.title)}<em>${Number(r.plays) || 0} ${t('mx_times')}</em></div>
             <div class="mx-bar"><i style="width:${Math.max(6, Math.round(r.plays / maxPlays * 100))}%"></i></div>
           </div>
         </div>`).join('') : mxEmpty()}
@@ -201,7 +201,7 @@ function mxColRank(st) {
               <span class="n">${i + 1}</span>
               ${mxThumb(a.cover ? pic(a.cover, 80) : '')}
               <div class="b">
-                <div class="t">${esc(a.name)}<em>${a.plays} ${t('mx_times')}</em></div>
+                <div class="t">${esc(a.name)}<em>${Number(a.plays) || 0} ${t('mx_times')}</em></div>
                 <div class="mx-bar"><i style="width:${Math.max(6, Math.round(a.plays / maxA * 100))}%"></i></div>
               </div>
             </div>`).join('');
@@ -233,7 +233,7 @@ function mxColPlaylists(st) {
     ${first ? mxHero({
       cover: first.cover ? pic(first.cover, 140) : '', glyph: '♪',
       labelIcon: ICON.star, label: t('mx_mine'),
-      title: esc(first.name), sub: `${t('mx_library')}・${first.count || 0} ${t('ne_songs')}`,
+      title: esc(first.name), sub: `${t('mx_library')}・${Number(first.count) || 0} ${t('ne_songs')}`,
     }) : mxHero({ glyph: '♪', label: t('ne_playlists'), title: '—', sub: '' })}
     <div class="mx-tiles">
       ${mxTile(ICON.list, String(pls.length), t('mx_playlists'), 'blue')}
@@ -242,11 +242,11 @@ function mxColPlaylists(st) {
     ${mxSec(ICON.list, t('mx_list'), `<a class="mx-link" href="https://music.163.com/" target="_blank" rel="noreferrer">${t('mx_open_ne')}${ICON.external}</a>`)}
     <div class="mx-card">
       ${pls.length ? pls.slice(0, 12).map(p => `
-        <div class="mx-row pl" data-mx-pl="${p.id}" data-mx-name="${esc(p.name)}">
+        <div class="mx-row pl" data-mx-pl="${esc(String(p.id ?? ''))}" data-mx-name="${esc(p.name)}">
           ${mxThumb(p.cover ? pic(p.cover, 80) : '')}
           <div class="b">
             <div class="t">${esc(p.name)}</div>
-            <div class="a">${t('mx_library')}・${p.count || 0} ${t('ne_songs')}</div>
+            <div class="a">${t('mx_library')}・${Number(p.count) || 0} ${t('ne_songs')}</div>
           </div>
           <span class="ch">${ICON.chevronDown}</span>
         </div>`).join('') : mxEmpty()}
@@ -285,7 +285,7 @@ function mxColFav(st) {
           </div>
           <span class="mx-acts">
             <span class="on">${ICON.heart}</span>
-            <a href="https://music.163.com/song?id=${s.id}" target="_blank" rel="noreferrer" aria-label="open">${ICON.external}</a>
+            <a href="https://music.163.com/song?id=${encodeURIComponent(s.id)}" target="_blank" rel="noreferrer" aria-label="open">${ICON.external}</a>
           </span>
         </div>`).join('') : mxEmpty()}
     </div>

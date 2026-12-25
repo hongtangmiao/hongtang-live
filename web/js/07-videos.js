@@ -87,7 +87,7 @@ function viCardHtml(it, preferMine = false) {
     </div>`;
 
   if (it.bgmUrl) {
-    return `<a class="vi-card" href="${esc(it.bgmUrl)}" target="_blank" rel="noreferrer">${inner}</a>`;
+    return `<a class="vi-card" href="${esc(safeHref(it.bgmUrl))}" target="_blank" rel="noreferrer">${inner}</a>`;
   }
   return `<div class="vi-card">${inner}</div>`;
 }
@@ -215,7 +215,8 @@ async function loadVideos(force = false) {
   try {
     const r = await fetch('api/videos/wall' + (force ? '?refresh=1' : ''), { credentials: 'same-origin' });
     const d = await r.json();
-    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || 'HTTP ' + r.status);
+    if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+    if (!d || !d.ok) throw new Error((d && d.error) || t('vi_err'));
     viState.data = d;
   } catch (e) {
     viState.error = e.message || String(e);

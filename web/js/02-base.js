@@ -10,14 +10,22 @@ const t = (k) => {
 const qTheme = q.get('theme');
 let theme = (qTheme === 'dark' || qTheme === 'light')
   ? qTheme
-  : (store.get('amk-theme')
-      || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  : (store.get('amk-theme') || 'light');
 root.dataset.theme = theme;
 
-$('#themeBtn').addEventListener('click', () => {
-  theme = theme === 'light' ? 'dark' : 'light';
+function toggleSiteTheme() {
+  theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   root.dataset.theme = theme;
   store.set('amk-theme', theme);
+  const curQ = new URLSearchParams(location.search);
+  if (curQ.has('theme')) {
+    curQ.set('theme', theme);
+    try { history.replaceState(null, '', '?' + curQ + location.hash); } catch (e) {}
+  }
+  if (window.HL_SHELLS) window.HL_SHELLS.syncStatic();
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#themeBtn, [data-theme-toggle]')) toggleSiteTheme();
 });
 
 /* ---------------- toast ---------------- */
@@ -60,6 +68,11 @@ function avatarSelf(size = 40) {
   return `<img class="self-avatar" src="img/avatar.png" width="${size}" height="${size}" alt="" loading="lazy">`;
 }
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeColor = (c, fb = '#94a3b8') => (/^#[0-9a-fA-F]{3,8}$/.test(String(c || '').trim()) ? String(c).trim() : fb);
+const safeHref = (u, fb = '#') => {
+  const s = String(u || '').trim();
+  return (/^(https?:\/\/|mailto:|#)/i.test(s) ? s : fb);
+};
 
 /* ---------------- 网易云音乐 API ---------------- */
 const NET = {
@@ -182,7 +195,9 @@ const NET = {
 
 const pic = (url, size = 80) => {
   if (!url) return '';
-  const u = String(url).replace(/^http:/, 'https:');
+  const raw = String(url).trim();
+  if (!/^(https?:\/\/|\/|api\/|img\/)/i.test(raw)) return '';
+  const u = raw.replace(/^http:/i, 'https:');
   return u.includes('?') ? u : u + '?param=' + size + 'y' + size;
 };
 const songArtists = (song) => ((song && (song.ar || song.artists)) || []).map(a => a.name).join(' / ');

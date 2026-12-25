@@ -131,7 +131,7 @@ function homeNowCardHtml() {
         </div>
       </div>
       ${activeApps.length ? `<div class="hm-app-pills">
-        ${activeApps.map(a => `<span class="hm-app-pill"><i style="background:${esc(a.color || '#94a3b8')}"></i><b>${esc(a.label || '')}</b><small>${esc(a.total || '')}</small></span>`).join('')}
+        ${activeApps.map(a => `<span class="hm-app-pill"><i style="background:${safeColor(a.color)}"></i><b>${esc(a.label || '')}</b><small>${esc(a.total || '')}</small></span>`).join('')}
       </div>` : ''}`}
   </section>`;
 }

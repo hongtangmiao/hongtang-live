@@ -118,7 +118,7 @@ function openNeModal() {
       ${NET.logged && p ? `
         <div class="ne-user">
           <img onerror="this.style.opacity='0'" src="${esc(pic(p.avatarUrl, 80))}" alt="">
-          <div><b>${esc(p.nickname || '')}</b><small>UID ${p.userId}</small></div>
+          <div><b>${esc(p.nickname || '')}</b><small>UID ${esc(String(p.userId ?? ''))}</small></div>
         </div>
         ${viewer
           ? `<p class="ne-hint" style="margin-top:14px">${t('mx_owner_view')}</p>`

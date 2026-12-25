@@ -28,6 +28,7 @@ function applyStatic() {
     const label = lang === 'zh' ? '切换主题' : 'テーマを切り替え';
     tb.title = label; tb.setAttribute('aria-label', label);
   }
+  if (window.HL_SHELLS) window.HL_SHELLS.syncStatic();
 }
 
 function syncNav(route) {
@@ -94,6 +95,8 @@ function render(keepScroll) {
   syncNav(route);
 
   view.scrollTop = keepScroll ? prevY : 0;
+  view.dataset.route = route;
+  if (window.HL_SHELLS) window.HL_SHELLS.sync(route);
 
   /* パネル固有の後処理 */
   if (route === 'home') loadHome();
@@ -113,8 +116,8 @@ function render(keepScroll) {
     $$('[data-go]').forEach(b => b.addEventListener('click', () => { location.hash = '#' + b.dataset.go; }));
     $$('[data-href]').forEach(b => b.addEventListener('click', () => {
       const u = b.dataset.href;
-      if (/^https?:\/\//.test(u)) window.open(u, '_blank', 'noopener');
-      else location.href = u; // mailto:
+      if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
+      else if (/^mailto:/i.test(u)) location.href = u;
     }));
   }
 }

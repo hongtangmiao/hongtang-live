@@ -1,27 +1,4 @@
 /* 08-ui-macos.css */
-/* 经典像素侧栏里的 JRPG 风格 ▶ OS 彩蛋按钮 */
-.hl-os-egg {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border: 2px solid var(--px-frame, #9ca8d2);
-  background: transparent;
-  color: var(--px-gold, #ffd23f);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.hl-os-egg:hover {
-  background: var(--px-gold, #ffd23f);
-  color: var(--px-bg, #0c1533);
-  border-color: var(--px-gold, #ffd23f);
-}
-@media (max-width: 860px) {
-  .hl-os-egg { display: none !important; }
-}
-
 #x2Root { display: none; }
 
 html[data-theme][data-ui="x2"] {

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <title>{{HL_FULL_TITLE}}</title>
 <meta name="description" content="{{HL_DESC}}">
-<meta name="theme-color" content="#0c1533">
+<meta name="theme-color" content="#f5f5f7">
 <link rel="icon" type="image/x-icon" href="img/favicon.ico">
 <link rel="apple-touch-icon" href="img/avatar.png">
 <link rel="preload" href="fonts/fusion-pixel-12.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,11 +22,20 @@
 <link rel="stylesheet" href="css/05-videos.css?v=hl2">
 <link rel="stylesheet" href="css/06-home-cards.css?v=hl2">
 <link rel="stylesheet" href="css/07-uptime.css?v=hl1">
-<link rel="stylesheet" href="pixel.css?v=hl1">
+<link rel="stylesheet" href="pixel.css?v=hl2">
 <link rel="stylesheet" href="now.css?v=hl3">
 <link rel="stylesheet" href="css/08-ui-macos.css?v=hl2">
 <link rel="stylesheet" href="css/09-ui-macos-dock.css?v=hl1">
 <link rel="stylesheet" href="css/10-onboarding.css?v=hl1">
+<link rel="stylesheet" href="css/11-ui-apple.css?v=hl1">
+<link rel="stylesheet" href="css/12-ui-m3.css?v=hl1">
+<link rel="stylesheet" href="css/13-ui-fluent-px.css?v=hl1">
+<link rel="stylesheet" href="css/14-ui-atlassian.css?v=hl1">
+<link rel="stylesheet" href="css/15-ui-switcher.css?v=hl1">
+<script>
+/* 预置 data-ui 与 data-theme，避免首屏闪烁 */
+(function(){var r=document.documentElement,m='apple',ok={apple:1,m3:1,fluent:1,atlassian:1,x2:1};try{var sp=new URLSearchParams(location.search);var q=sp.get('ui');if(q==='classic')q='fluent';var s=localStorage.getItem('hl-ui-mode');if(s==='classic')s='fluent';if(q&&ok[q])m=q;else if(s&&ok[s])m=s;var qt=sp.get('theme'),st=localStorage.getItem('amk-theme');var th=(m==='fluent')?'dark':((m==='m3'||m==='atlassian')?'light':((qt==='dark'||qt==='light')?qt:(st==='dark'?'dark':'light')));r.dataset.theme=th}catch(e){}if(window.innerWidth<=860&&m==='x2')m='apple';r.dataset.ui=m})();
+</script>
 <script>
 /* Segoe Fluent Icons があれば Tabler の代わりに Windows のグリフで描く（本家と同じ判定） */
 (function(){var r=document.documentElement,K='segoeIcons';try{if(localStorage.getItem(K)==='1')r.classList.add('has-segoe-icons')}catch(e){}if(!window.FontFace)return;var probe=function(n){try{return new FontFace('segoe-probe',"local('"+n+"')").load().then(function(){return true},function(){return false})}catch(e){return Promise.resolve(false)}};Promise.all([probe('Segoe Fluent Icons'),probe('Segoe MDL2 Assets')]).then(function(a){var ok=a[0]||a[1];r.classList.toggle('has-segoe-icons',ok);try{localStorage.setItem(K,ok?'1':'0')}catch(e){}})})();
@@ -41,11 +50,11 @@
     <span class="brand-text"><span class="brand-name">{{HL_NAME}}</span><span class="brand-sub">{{HL_DOMAIN}}</span></span>
   </button>
 
-  <a class="nav-item" data-tab="home" href="#home"><img class="nav-ico" src="icons/home.png" alt=""><span data-i18n="nav_home">ホーム</span></a>
-  <a class="nav-item" data-tab="now" href="#now"><img class="nav-ico" src="icons/now.png" alt=""><span data-i18n="nav_now">いま</span></a>
-  <a class="nav-item" data-tab="music" href="#music"><img class="nav-ico" src="icons/music.png" alt=""><span data-i18n="nav_music">音楽</span></a>
-  <a class="nav-item" data-tab="videos" href="#videos"><img class="nav-ico" src="icons/video.png" alt=""><span data-i18n="nav_videos">アニメ</span></a>
-  <a class="nav-item" data-tab="status" href="#status"><img class="nav-ico" src="icons/now.png" alt=""><span data-i18n="nav_status">サービス状態</span></a>
+  <a class="nav-item" data-tab="home" href="#home"><img class="nav-ico" src="icons/home.png" alt=""><i class="ti ti-home nav-ti" aria-hidden="true"></i><span data-i18n="nav_home">ホーム</span></a>
+  <a class="nav-item" data-tab="now" href="#now"><img class="nav-ico" src="icons/now.png" alt=""><i class="ti ti-clock nav-ti" aria-hidden="true"></i><span data-i18n="nav_now">いま</span></a>
+  <a class="nav-item" data-tab="music" href="#music"><img class="nav-ico" src="icons/music.png" alt=""><i class="ti ti-music nav-ti" aria-hidden="true"></i><span data-i18n="nav_music">音楽</span></a>
+  <a class="nav-item" data-tab="videos" href="#videos"><img class="nav-ico" src="icons/video.png" alt=""><i class="ti ti-device-tv nav-ti" aria-hidden="true"></i><span data-i18n="nav_videos">アニメ</span></a>
+  <a class="nav-item" data-tab="status" href="#status"><img class="nav-ico" src="icons/now.png" alt=""><i class="ti ti-server-2 nav-ti" aria-hidden="true"></i><span data-i18n="nav_status">サービス状態</span></a>
 
   <div class="side-foot">
     <span class="copyright">© {{HL_NAME}}</span>
@@ -109,7 +118,7 @@
 <!-- 前端脚本：必须按此顺序同步加载（14-ui-macos-views.js 需先于 13-ui-macos.js，不要加 defer/async） -->
 <script src="js/00-core.js?v=hl6"></script>
 <script src="js/01-i18n-zh.js?v=hl6"></script>
-<script src="js/02-base.js?v=hl6"></script>
+<script src="js/02-base.js?v=hl7"></script>
 <script src="js/02b-uptime.js?v=hl1"></script>
 <script src="js/03-home.js?v=hl6"></script>
 <script src="js/04-tweets.js?v=hl6"></script>
@@ -118,10 +127,11 @@
 <script src="js/07-videos.js?v=hl6"></script>
 <script src="js/08-netease-login.js?v=hl6"></script>
 <script src="js/09-now.js?v=hl6"></script>
-<script src="js/10-router-stats.js?v=hl6"></script>
-<script src="js/11-boot.js?v=hl6"></script>
-<script src="js/12-ui-switch.js?v=hl2"></script>
-<script src="js/14-ui-macos-views.js?v=hl1"></script>
+<script src="js/10-router-stats.js?v=hl7"></script>
+<script src="js/11-boot.js?v=hl7"></script>
+<script src="js/12-ui-switch.js?v=hl3"></script>
+<script src="js/16-ui-shells.js?v=hl1"></script>
+<script src="js/14-ui-macos-views.js?v=hl2"></script>
 <script src="js/13-ui-macos.js?v=hl2"></script>
 <script src="js/15-onboarding.js?v=hl1"></script>
 </body>

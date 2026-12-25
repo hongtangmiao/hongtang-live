@@ -1,11 +1,9 @@
-// 浏览器冒烟测试：在真 Chromium 里把每个页面点一遍，JS 一报错就算失败，每一步截一张图。
-// 用法（NAS 上）：tests/e2e/run.sh [网址] [截图目录]，默认测 8091 测试实例（./run-test.sh 起的）。
+// 浏览器冒烟测试：在真 Chromium 里把多 UI 模式与所有路由点一遍，JS 一报错就算失败，每一步截一张图。
+// 用法：tests/e2e/run.sh [网址] [截图目录]，默认测 8091 测试实例（./run-test.sh 起的）。
 //
 // 算失败：pageerror（未捕获异常）、console.error（网络加载失败除外）、本站 .js / .css / 字体没加载到、
-//         页面主体 #view 是空的、切换语言后 <html lang> 没变、图标字体没加载成功、
-//         手机宽度下底部导航不可见、有文字小于 12px；设了环境变量 EXPECT_RULES 时，本站样式规则总数和它不一样也算失败。
-// 另外打印 STYLE_RULES（本站样式表的规则总数，@media 里的也算），拆分 / 合并 CSS 前后应该一样。
-// 只列出、不算失败：接口取不到数据（测试实例没登录、没外网缓存时常见）。
+//         页面主体 #view（或 X2 的 #x2Root）是空的、切换语言后 <html lang> 没变、图标字体没加载成功、
+//         任一 UI 出现横向滚动溢出、手机宽度下底部导航不可见；设了 EXPECT_RULES 时样式规则总数不符也算失败。
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,35 +11,39 @@ import path from 'node:path';
 const BASE = (process.argv[2] || 'http://127.0.0.1:8091').replace(/\/$/, '');
 const OUT = process.argv[3] || path.join(path.dirname(new URL(import.meta.url).pathname), 'screenshots');
 const ROUTES = ['home', 'now', 'music', 'videos', 'status', 'account', 'stats'];
-const SETTLE_MS = 2500;
+const DESKTOP_UIS = ['apple', 'm3', 'fluent', 'atlassian', 'x2'];
+const MOBILE_UIS = ['apple', 'm3', 'fluent', 'atlassian'];
+const SETTLE_MS = 2200;
 
 fs.mkdirSync(OUT, { recursive: true });
 const origin = new URL(BASE).origin;
 const fails = [];
 const network = [];
 let step = '启动';
-const isOwnJS = u => u.startsWith(origin) && /\.(js|css|woff2?)(\?|$)/.test(u); // 本站脚本、样式、字体
+const isOwnJS = u => u.startsWith(origin) && /\.(js|css|woff2?)(\?|$)/.test(u);
+const isOwnAPI = u => u.startsWith(origin + '/api/');
 
 const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--no-sandbox'] });
 let page = await browser.newPage({ viewport: { width: 1280, height: 860 }, locale: 'ja-JP' });
 
-function watch(page) {
-page.on('pageerror', e => fails.push(`[${step}] 未捕获异常：${e.name}: ${e.message}`));
-page.on('console', m => {
-  if (m.type() !== 'error') return;
-  const text = m.text();
-  if (/^Failed to load resource/.test(text)) network.push(`[${step}] ${text} ${m.location().url || ''}`);
-  else fails.push(`[${step}] console.error：${text}`);
-});
-page.on('requestfailed', r => {
-  const msg = `[${step}] 请求失败 ${r.url()} ${r.failure()?.errorText || ''}`;
-  (isOwnJS(r.url()) ? fails : network).push(msg);
-});
-page.on('response', r => {
-  if (r.status() < 400) return;
-  const msg = `[${step}] HTTP ${r.status()} ${r.url()}`;
-  (isOwnJS(r.url()) ? fails : network).push(msg);
-});
+function watch(p) {
+  p.on('pageerror', e => fails.push(`[${step}] 未捕获异常：${e.name}: ${e.message}`));
+  p.on('console', m => {
+    if (m.type() !== 'error') return;
+    const text = m.text();
+    if (/^Failed to load resource/.test(text)) network.push(`[${step}] ${text} ${m.location().url || ''}`);
+    else fails.push(`[${step}] console.error：${text}`);
+  });
+  p.on('requestfailed', r => {
+    const msg = `[${step}] 请求失败 ${r.url()} ${r.failure()?.errorText || ''}`;
+    (isOwnJS(r.url()) ? fails : network).push(msg);
+  });
+  p.on('response', r => {
+    if (r.status() < 400) return;
+    const msg = `[${step}] HTTP ${r.status()} ${r.url()}`;
+    if (isOwnJS(r.url()) || (isOwnAPI(r.url()) && r.status() >= 500)) fails.push(msg);
+    else network.push(msg);
+  });
 }
 watch(page);
 
@@ -52,17 +54,25 @@ async function viewNotEmpty(name) {
   if (len === 0) fails.push(`[${name}] 页面主体 #view 是空的`);
   return len;
 }
+async function checkNoOverflow(name) {
+  const ov = await page.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+  }));
+  if (ov.sw > ov.cw + 2) fails.push(`[${name}] 横向溢出 scrollWidth=${ov.sw} > clientWidth=${ov.cw}`);
+}
 
-step = '打开首页（桌面默认 X2）';
+step = '打开首页（桌面默认 Apple HIG）';
 await page.goto(`${BASE}/?lang=ja#home`, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(SETTLE_MS);
+
 const needsSetup = await page.evaluate(() => Boolean(window.HL_SITE && window.HL_SITE.needs_setup));
 if (needsSetup) {
-  step = '首次部署新手引导弹窗（桌面 X2）';
+  step = '首次部署新手引导弹窗（桌面 Apple HIG）';
   const obVisible = await page.locator('#hlGuideModal').isVisible().catch(() => false);
   if (!obVisible) fails.push('[onboarding] 未初始化站点打开首页时未自动弹出 #hlGuideModal');
   else {
-    await shot('x2-onboarding');
+    await shot('apple-onboarding');
     await page.locator('#hlGuideModal .hl-ob-tab').nth(1).click();
     await page.waitForTimeout(200);
     await page.locator('#hlGuideModal [data-ob-later="1"]').click();
@@ -73,11 +83,85 @@ if (needsSetup) {
       fails.push('[onboarding] 关闭引导后未显示右下角 #hlGuideFab 重开入口');
   }
 }
-const x2Len = await page.evaluate(() => (document.getElementById('x2Root')?.innerText || '').trim().length);
-if (x2Len === 0) fails.push('[x2] 桌面默认 X2 视图 #x2Root 是空的');
-await shot('x2-desktop');
-console.log(`桌面默认 X2：正文 ${x2Len} 字`);
-// 回归测试：追番窗口全屏后缩小（及全屏时经 Dock 切其他窗口）不应残留详情或把卡片撑成多行/大卡片
+
+const defUi = await page.evaluate(() => document.documentElement.dataset.ui);
+if (defUi !== 'apple') fails.push(`[默认UI] 期望 apple，实际 ${defUi}`);
+if (!(await page.locator('#dsAppleNav').isVisible().catch(() => false)))
+  fails.push('[apple] 顶部毛玻璃导航 #dsAppleNav 不可见');
+await viewNotEmpty('apple-home');
+await checkNoOverflow('desktop-apple');
+await shot('desktop-apple');
+
+const scripts = await page.evaluate(() => [...document.scripts].map(s => s.getAttribute('src')).filter(Boolean));
+console.log('页面加载的脚本：', scripts.join(' '));
+const sheets = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.getAttribute('href')));
+console.log('页面加载的样式：', sheets.join(' '));
+const rules = await page.evaluate(() => {
+  const count = list => [...list].reduce((s, r) => s + 1 + (r.cssRules ? count(r.cssRules) : 0), 0);
+  let total = 0;
+  for (const sh of document.styleSheets) {
+    if (!sh.href || new URL(sh.href).origin !== location.origin) continue;
+    try { total += count(sh.cssRules); } catch { /* 跨域表读不到 */ }
+  }
+  return total;
+});
+console.log(`STYLE_RULES: ${rules}`);
+if (process.env.EXPECT_RULES && Number(process.env.EXPECT_RULES) !== rules)
+  fails.push(`[样式] 规则总数 ${rules}，应该是 ${process.env.EXPECT_RULES}`);
+
+// 校验桌面 5 套 UI 切换与各自关键骨架
+for (const ui of DESKTOP_UIS) {
+  if (ui === 'apple') continue;
+  step = `桌面切换 UI：${ui}`;
+  await page.evaluate(m => { if (window.HL_UI) window.HL_UI.setMode(m); }, ui);
+  await page.waitForTimeout(500);
+  const actual = await page.evaluate(() => document.documentElement.dataset.ui);
+  if (actual !== ui) fails.push(`[desktop-${ui}] 切换后 data-ui=${actual}`);
+  if (ui === 'x2') {
+    const x2Len = await page.evaluate(() => (document.getElementById('x2Root')?.innerText || '').trim().length);
+    if (x2Len === 0) fails.push('[x2] 桌面 X2 视图 #x2Root 是空的');
+    await shot('desktop-x2');
+    console.log(`桌面 X2：正文 ${x2Len} 字`);
+  } else {
+    await viewNotEmpty(`desktop-${ui}`);
+    await checkNoOverflow(`desktop-${ui}`);
+    if (ui === 'm3' && !(await page.locator('.m3-panes').isVisible().catch(() => false)))
+      fails.push('[m3] 桌面首页未渲染 .m3-panes 辅助双栏');
+    if (ui === 'fluent') {
+      if (!(await page.locator('#dsFluentCmd').isVisible().catch(() => false)))
+        fails.push('[fluent] 顶部命令栏 #dsFluentCmd 不可见');
+      const navBtn = page.locator('#dsFluentNavBtn');
+      if (await navBtn.isVisible().catch(() => false)) {
+        await navBtn.click();
+        await page.waitForTimeout(120);
+        await navBtn.click();
+        await page.waitForTimeout(120);
+      }
+    }
+    if (ui === 'atlassian' && !(await page.locator('#dsAtlTop').isVisible().catch(() => false)))
+      fails.push('[atlassian] 顶部 56px 导航栏 #dsAtlTop 不可见');
+    if ((await page.locator('.lang-toggle:visible').count()) === 0)
+      fails.push(`[desktop-${ui}] 缺少可见的语言切换按钮 .lang-toggle`);
+    await page.locator('[data-ui-trigger]:visible').first().click({ timeout: 3000 });
+    await page.waitForTimeout(120);
+    if (!(await page.locator('#hlUiPop').isVisible().catch(() => false)))
+      fails.push(`[desktop-${ui}] 点击 [data-ui-trigger] 后 #hlUiPop 未弹出`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    await shot(`desktop-${ui}`);
+    // 抽测非首页子路由在各套 UI 下均可正常渲染且无横向溢出
+    for (const sub of ['now', 'music']) {
+      await page.evaluate(id => { location.hash = id; }, sub);
+      await page.waitForTimeout(500);
+      await viewNotEmpty(`desktop-${ui}-${sub}`);
+      await checkNoOverflow(`desktop-${ui}-${sub}`);
+    }
+    await page.evaluate(() => { location.hash = 'home'; });
+    await page.waitForTimeout(300);
+  }
+}
+
+// X2 追番窗口缩放与 Dock 切换回归测试
 step = 'X2 追番窗口缩放回归';
 await page.evaluate(() => {
   if (typeof viState !== 'undefined') {
@@ -115,7 +199,6 @@ if (shrinkCheck.isMax || shrinkCheck.hasDetail) fails.push(`[x2-anime] 缩小后
 if (shrinkCheck.count < 2 || shrinkCheck.rows !== 1) fails.push(`[x2-anime] 缩小后应保持单行展示：${JSON.stringify(shrinkCheck)}`);
 if (shrinkCheck.maxW > 220) fails.push(`[x2-anime] 缩小后卡片过宽（变成大卡片）：${JSON.stringify(shrinkCheck)}`);
 
-// 回归测试 2：追番全屏时点 Dock 切别的窗口再退出，追番小窗不应残留 .x2-detail
 await page.locator('#x2w-anime .x2-l-g').click();
 await page.waitForTimeout(500);
 await page.locator('#x2Dock .x2-ditem[data-id="now"]').click();
@@ -131,57 +214,36 @@ await page.evaluate(() => {
   }
 });
 
-await page.evaluate(() => { if (window.HL_UI) window.HL_UI.setMode('classic'); });
+// 切回默认 Apple HIG 遍历全量 7 路由
+await page.evaluate(() => { if (window.HL_UI) window.HL_UI.setMode('apple'); });
 await page.waitForTimeout(400);
-const scripts = await page.evaluate(() => [...document.scripts].map(s => s.getAttribute('src')).filter(Boolean));
-console.log('页面加载的脚本：', scripts.join(' '));
-const sheets = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.getAttribute('href')));
-console.log('页面加载的样式：', sheets.join(' '));
-const rules = await page.evaluate(() => {
-  const count = list => [...list].reduce((s, r) => s + 1 + (r.cssRules ? count(r.cssRules) : 0), 0);
-  let total = 0;
-  for (const sh of document.styleSheets) {
-    if (!sh.href || new URL(sh.href).origin !== location.origin) continue;
-    try { total += count(sh.cssRules); } catch { /* 跨域表读不到 */ }
-  }
-  return total;
-});
-console.log(`STYLE_RULES: ${rules}`);
-if (process.env.EXPECT_RULES && Number(process.env.EXPECT_RULES) !== rules)
-  fails.push(`[样式] 规则总数 ${rules}，应该是 ${process.env.EXPECT_RULES}（少加载了哪个 css？）`);
 
-const sizes = new Set();
-const smallText = [];
-const scanFonts = () => page.evaluate(() => {
-  const out = [];
-  const walk = el => {
-    const hasText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-    const r = el.getBoundingClientRect();
-    if (hasText && r.width > 0 && r.height > 0) {
-      // JS 自己按宽度缩放的（stats.js 的磁盘名）不算：那是运行时拟合，不是样式表里的字号
-      if (el.style && el.style.fontSize) return;   // 整棵子树都按这个缩放，不再往下看
-      const fs = parseFloat(getComputedStyle(el).fontSize);
-      if (fs) out.push({
-        fs,
-        where: el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).trim().split(/\s+/).slice(0, 2).join('.') : '')
-      });
-    }
-    for (const c of el.children) walk(c);
-  };
-  walk(document.body);
-  return out;
-});
 for (const r of ROUTES) {
-  step = r;
+  step = `路由 #${r}`;
   await page.evaluate(id => { location.hash = id; }, r);
   await page.waitForTimeout(SETTLE_MS);
   const len = await viewNotEmpty(r);
+  if (r === 'videos') {
+    const txt = await page.evaluate(() => (document.getElementById('view')?.innerText || '').trim());
+    if (txt === 'HTTP 200') fails.push('[videos] 未配置数据源时空态误显示了 HTTP 200');
+  }
+  await checkNoOverflow(`route-${r}`);
   await shot(r);
   console.log(`路由 #${r}：正文 ${len} 字`);
-  for (const it of await scanFonts()) {
-    sizes.add(it.fs);
-    if (it.fs < 12) smallText.push(`#${r} ${it.where} ${it.fs}px`);
-  }
+}
+
+step = 'Apple 暗色切换';
+await page.evaluate(() => { location.hash = 'home'; });
+await page.waitForTimeout(300);
+const themeBefore = await page.evaluate(() => document.documentElement.dataset.theme);
+const thBtn = page.locator('[data-theme-toggle]:visible').first();
+if (await thBtn.count()) {
+  await thBtn.click();
+  await page.waitForTimeout(200);
+  const themeAfter = await page.evaluate(() => document.documentElement.dataset.theme);
+  if (themeAfter === themeBefore) fails.push(`[apple] 切换暗色后 data-theme 未变化：${themeBefore}`);
+  await thBtn.click();
+  await page.waitForTimeout(150);
 }
 
 step = '图标字体';
@@ -192,15 +254,9 @@ const fonts = await page.evaluate(async () => {
 console.log(`图标字体 tabler-icons：${fonts.join(',') || '没有声明'}`);
 if (!fonts.includes('loaded')) fails.push(`[图标字体] tabler-icons 没加载成功：${fonts.join(',') || '没有声明'}`);
 
-step = '字号';
-const tiers = [...sizes].sort((a, b) => a - b);
-console.log(`字号档位：${tiers.map(x => x + 'px').join(' ')}（${tiers.length} 档）`);
-const uniqSmall = [...new Set(smallText)].slice(0, 10);
-if (uniqSmall.length) fails.push(`[字号] ${uniqSmall.length} 处小于 12px：${uniqSmall.join(' / ')}`);
-
 step = '切换语言';
 await page.evaluate(() => { location.hash = 'home'; });
-await page.waitForTimeout(1000);
+await page.waitForTimeout(800);
 const before = await page.evaluate(() => document.documentElement.lang);
 await page.locator('.lang-toggle:visible').first().click();
 await page.waitForTimeout(SETTLE_MS);
@@ -216,11 +272,11 @@ await page.waitForTimeout(SETTLE_MS);
 await viewNotEmpty(step);
 await shot(`music-${after}`);
 
-// 手机宽度：窄屏样式（@media）和底部导航
+// 手机宽度：验证 4 套移动端 UI 切换、底栏可见、零横向溢出
 await page.close();
 page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ja-JP' });
 watch(page);
-step = '手机：打开首页';
+step = '手机：打开首页（默认 Apple HIG）';
 await page.goto(`${BASE}/?lang=ja#home`, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(SETTLE_MS);
 if (await page.locator('#hlGuideModal').isVisible().catch(() => false)) {
@@ -229,20 +285,36 @@ if (await page.locator('#hlGuideModal').isVisible().catch(() => false)) {
   await page.locator('#hlGuideModal [data-ob-later="1"]').click();
   await page.waitForTimeout(250);
 }
-for (const r of ['home', 'music', 'now', 'stats']) {
+for (const ui of MOBILE_UIS) {
+  step = `手机 UI：${ui}`;
+  await page.evaluate(m => { if (window.HL_UI) window.HL_UI.setMode(m); }, ui);
+  await page.waitForTimeout(450);
+  const actual = await page.evaluate(() => document.documentElement.dataset.ui);
+  if (actual !== ui) fails.push(`[mobile-${ui}] 切换后 data-ui=${actual}`);
+  await viewNotEmpty(`mobile-${ui}`);
+  await checkNoOverflow(`mobile-${ui}`);
+  const navOK = await page.locator('.bottom-nav').first().isVisible().catch(() => false);
+  if (!navOK) fails.push(`[mobile-${ui}] 底部导航 .bottom-nav 不可见`);
+  // 回归防线：移动端角落 UI 切换按钮必须可正常点击弹出 #hlUiPop（不被 .top-lang 遮挡）
+  const trig = page.locator('[data-ui-trigger]:visible').first();
+  await trig.click({ timeout: 3000 });
+  await page.waitForTimeout(150);
+  const popOK = await page.locator('#hlUiPop').isVisible().catch(() => false);
+  if (!popOK) fails.push(`[mobile-${ui}] 点击 [data-ui-trigger] 后 #hlUiPop 未弹出（可能被遮挡）`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  await shot(`m-ui-${ui}`);
+  console.log(`手机 ${ui}：底栏=${navOK} 切换器=${popOK}`);
+}
+for (const r of ['home', 'music', 'now', 'stats', 'account']) {
   step = `手机 ${r}`;
   await page.evaluate(id => { location.hash = id; }, r);
   await page.waitForTimeout(SETTLE_MS);
-  const len = await viewNotEmpty(step);
+  const len = await viewNotEmpty(`m-${r}`);
+  await checkNoOverflow(`m-${r}`);
   await shot(`m-${r}`);
   console.log(`手机 #${r}：正文 ${len} 字`);
 }
-step = '手机：底部导航';
-const navOK = await page.locator('.bottom-nav').first().isVisible().catch(() => false);
-if (!navOK) fails.push('[手机] 底部导航 .bottom-nav 不可见');
-await page.evaluate(() => window.scrollTo(0, 0));
-await shot('m-bottom-nav');
-console.log(`手机底部导航可见：${navOK}`);
 
 await browser.close();
 

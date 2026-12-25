@@ -1,0 +1,222 @@
+/* 13-ui-fluent-px.css — Microsoft Fluent 2 布局骨（4px 间距 / 可折叠 NavigationView / Command Bar）× 像素经典夜蓝皮（配方 2） */
+html[data-ui="fluent"] {
+  --fl-sp-1: 4px;
+  --fl-sp-2: 8px;
+  --fl-sp-3: 12px;
+  --fl-sp-4: 16px;
+  --fl-sp-5: 20px;
+  --fl-sp-6: 24px;
+}
+
+/* ---------- 可折叠 Fluent 2 NavigationView（240px <-> 52px 图标轨） ---------- */
+html[data-ui="fluent"] .sidebar {
+  flex: 0 0 240px;
+  width: 240px;
+  padding: 12px 0;
+  background: var(--px-bg);
+  border-right: 2px solid var(--px-track);
+  transition: width .16s ease, flex-basis .16s ease;
+}
+html[data-ui="fluent"].fl-nav-collapsed .sidebar {
+  flex: 0 0 56px;
+  width: 56px;
+}
+html[data-ui="fluent"] .sidebar .brand {
+  margin: 0 8px 12px;
+  padding: 8px;
+  gap: 12px;
+  border: 2px solid transparent;
+}
+html[data-ui="fluent"] .sidebar .brand:hover,
+html[data-ui="fluent"] .sidebar .brand.active {
+  background: var(--px-win);
+  border-color: var(--px-track);
+}
+html[data-ui="fluent"] .sidebar .brand.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 20px;
+  transform: translateY(-50%);
+  background: var(--px-gold);
+}
+html[data-ui="fluent"] .sidebar .brand-avatar { width: 36px; height: 36px; }
+html[data-ui="fluent"] .sidebar .brand-name { color: var(--px-line); font-size: 14px; }
+html[data-ui="fluent"] .sidebar .brand-sub { color: var(--px-mute); font-size: 12px; }
+
+html[data-ui="fluent"] .sidebar .nav-ico {
+  display: block;
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+  flex: none;
+}
+html[data-ui="fluent"] .sidebar .nav-ti { display: none; }
+html[data-ui="fluent"] .sidebar .nav-item {
+  height: 36px;
+  margin: 2px 8px;
+  padding: 0 12px;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--px-dim);
+  border: 2px solid transparent;
+}
+html[data-ui="fluent"] .sidebar .nav-item:hover {
+  background: var(--px-win);
+  color: var(--px-line);
+}
+html[data-ui="fluent"] .sidebar .nav-item.active {
+  background: var(--px-win);
+  border-color: var(--px-track);
+  color: var(--px-gold);
+}
+/* Fluent 2 左侧 3px × 16px 品牌指示条（像素金色） */
+html[data-ui="fluent"] .sidebar .nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: var(--px-gold);
+}
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .brand { justify-content: center; padding: 6px 0; }
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .brand-text,
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .nav-item span,
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .copyright { display: none; }
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .nav-item { justify-content: center; padding: 0; }
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .side-foot { padding: 8px 4px; flex-direction: column; }
+html[data-ui="fluent"].fl-nav-collapsed .sidebar .side-tools { margin-left: 0; flex-direction: column; }
+
+html[data-ui="fluent"] .side-foot {
+  padding: 12px 12px 4px;
+  border-top: 2px solid var(--px-track);
+}
+html[data-ui="fluent"] .side-ui-btn {
+  border: 2px solid var(--px-frame);
+  color: var(--px-gold);
+}
+html[data-ui="fluent"] .side-ui-btn:hover {
+  background: var(--px-gold);
+  color: var(--px-bg);
+}
+
+/* ---------- 顶部 44px Fluent 2 Command Bar（像素窗体风） ---------- */
+html[data-ui="fluent"] .ds-fluent-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 16px;
+  background: var(--px-win);
+  border-bottom: 2px solid var(--px-frame);
+  flex: none;
+  z-index: 25;
+}
+html[data-ui="fluent"] .ds-fl-left,
+html[data-ui="fluent"] .ds-fl-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-ui="fluent"] .ds-fl-title {
+  font-size: 14px;
+  color: var(--px-gold);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-ui="fluent"] .ds-fl-title::before { content: "▶ "; color: var(--px-gold); }
+html[data-ui="fluent"] .ds-fl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 2px solid var(--px-track);
+  background: var(--px-win-2);
+  color: var(--px-line);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+html[data-ui="fluent"] .ds-fl-btn:hover {
+  border-color: var(--px-gold);
+  color: var(--px-gold);
+}
+html[data-ui="fluent"] .ds-fl-ui {
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--px-frame);
+  color: var(--px-gold);
+}
+html[data-ui="fluent"] .ds-fl-ui:hover {
+  background: var(--px-gold);
+  color: var(--px-bg);
+}
+
+/* ---------- 4px 间距节奏与主内容流（宽屏限宽 1280px） ---------- */
+html[data-ui="fluent"] .topbar {
+  background: var(--px-bg);
+  padding: 16px 24px 8px;
+}
+html[data-ui="fluent"] .topbar .mobile-brand,
+html[data-ui="fluent"] .topbar .top-lang,
+html[data-ui="fluent"] .topbar .top-ui-btn { display: none; }
+html[data-ui="fluent"] .topbar-title { font-size: 24px; color: var(--px-line); }
+html[data-ui="fluent"] .topbar-sub { display: none !important; }
+html[data-ui="fluent"] .view {
+  padding: 8px 24px 48px;
+}
+html[data-ui="fluent"] .home-grid,
+html[data-ui="fluent"] .home-showcase,
+html[data-ui="fluent"] .hm-anime-pair {
+  max-width: 1280px;
+  gap: 16px;
+}
+html[data-ui="fluent"] .hm-health,
+html[data-ui="fluent"] .hm-card { padding: 16px; gap: 12px; }
+
+/* ---------- 移动端：像素顶栏 + 像素图标底栏 ---------- */
+@media (max-width: 860px) {
+  html[data-ui="fluent"] .ds-fluent-cmd { display: none !important; }
+  html[data-ui="fluent"] .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px 8px;
+    border-bottom: 2px solid var(--px-track);
+  }
+  html[data-ui="fluent"] .topbar .mobile-brand { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: var(--px-line); }
+  html[data-ui="fluent"] .topbar .mobile-brand .brand-avatar { width: 28px; height: 28px; border: 2px solid var(--px-frame); }
+  html[data-ui="fluent"] .topbar .top-ui-btn { display: inline-flex; position: static; margin-left: auto; border: 2px solid var(--px-frame); color: var(--px-gold); flex: none; }
+  html[data-ui="fluent"] .topbar .top-lang { display: inline-flex; position: static; top: auto; right: auto; flex: none; }
+  html[data-ui="fluent"] .topbar-title { width: 100%; font-size: 20px; }
+  html[data-ui="fluent"] .view { padding: 12px 16px calc(88px + env(safe-area-inset-bottom, 0px)); }
+  html[data-ui="fluent"] .bottom-nav {
+    display: flex;
+    background: var(--px-bg);
+    border-top: 2px solid var(--px-frame) !important;
+    padding: 6px 4px max(8px, env(safe-area-inset-bottom, 0px));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html[data-ui="fluent"] .bottom-nav .nav-ico { display: block; width: 18px; height: 18px; image-rendering: pixelated; }
+  html[data-ui="fluent"] .bottom-nav .nav-ti { display: none; }
+  html[data-ui="fluent"] .bottom-nav-item { color: var(--px-mute) !important; padding: 4px 2px; gap: 3px; }
+  html[data-ui="fluent"] .bottom-nav-item.active { color: var(--px-gold) !important; background: var(--px-win) !important; }
+  html[data-ui="fluent"] .bottom-nav-item.active::after {
+    display: block;
+    width: 20px;
+    height: 2px;
+    background: var(--px-gold);
+  }
+  html[data-ui="fluent"] .bn-lbl { font-size: 12px; }
+}

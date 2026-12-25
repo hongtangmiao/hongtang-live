@@ -217,7 +217,7 @@
     if (rootEl) return rootEl;
     rootEl = document.createElement('div');
     rootEl.id = 'x2Root';
-    const siteName = (window.HL_SITE && window.HL_SITE.name) || '红糖';
+    const siteName = (window.HL_SITE && window.HL_SITE.name) || 'Live';
     rootEl.innerHTML = `
       <header class="x2-menubar">
         <div class="x2-mb-l">

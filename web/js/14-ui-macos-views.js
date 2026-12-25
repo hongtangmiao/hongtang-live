@@ -16,7 +16,7 @@
             <div><div style="font-size:15px;font-weight:700">${esc(v.now || '—')}</div>
             <div style="color:var(--os-muted);font-size:12px">${esc([v.dur_text, v.cat, d.summary && d.summary.total ? '今日 ' + d.summary.total : ''].filter(Boolean).join(' · '))}</div></div>
           </div>
-          ${apps.map(a => `<div class="x2-row"><span><b style="color:${esc(a.color || '#94a3b8')}">■</b> ${esc(a.label || '')}</span><b>${esc(a.total || '')}</b></div>`).join('')}`;
+          ${apps.map(a => `<div class="x2-row"><span><b style="color:${safeColor(a.color)}">■</b> ${esc(a.label || '')}</span><b>${esc(a.total || '')}</b></div>`).join('')}`;
       }
     }
 
@@ -31,7 +31,7 @@
           const hrSm = h.hr_live == null && String(hrTxt).length > 8 ? ' class="is-sm"' : '';
           bHealth.innerHTML = `<div class="x2-sgrid">
             <div class="x2-stat"><small>${zh ? '心率' : '心拍数'}</small><b${hrSm}>${esc(hrTxt)}</b></div>
-            <div class="x2-stat"><small>睡眠${h.sleep_score != null ? ' (' + h.sleep_score + ')' : ''}</small><b>${esc(sleepTxt)}</b></div>
+            <div class="x2-stat"><small>睡眠${h.sleep_score != null ? ' (' + esc(h.sleep_score) + ')' : ''}</small><b>${esc(sleepTxt)}</b></div>
             <div class="x2-stat"><small>${zh ? '压力' : 'ストレス'}</small><b>${h.stress != null ? esc(h.stress) : '—'}</b></div>
             <div class="x2-stat"><small>${zh ? '血氧' : '血中酸素'}</small><b>${h.spo2 != null ? esc(h.spo2) + '%' : '—'}</b></div>
           </div>`;
@@ -108,7 +108,7 @@
             const cov = it.cover || it.fallbackCover || '';
             const ep = viEpText(it);
             const sc = it.rate > 0 ? `★${it.rate}` : (it.score > 0 ? `★${Number(it.score).toFixed(1)}` : '');
-            return `<a class="x2-vi" href="${esc(it.bgmUrl || '#videos')}" ${it.bgmUrl ? 'target="_blank" rel="noreferrer"' : ''}>
+            return `<a class="x2-vi" href="${esc(safeHref(it.bgmUrl || '#videos'))}" ${it.bgmUrl ? 'target="_blank" rel="noreferrer"' : ''}>
               ${cov ? `<img src="${esc(cov)}" referrerpolicy="no-referrer" loading="lazy" alt="">` : '<div style="aspect-ratio:2/3;background:var(--os-in);border-radius:7px !important"></div>'}
               <b>${esc(it.title || '')}</b>
               <small>${esc([ep, sc].filter(Boolean).join(' · '))}</small>
@@ -124,13 +124,14 @@
     pop.innerHTML = `
       <button type="button" data-os-act="reset">${zh ? '还原所有窗口' : 'ウィンドウを初期化'}</button>
       <div class="x2-os-sep"></div>
-      <button type="button" data-os-act="classic">${zh ? '退出桌面 · 回到像素经典' : 'デスクトップ終了 · ピクセル版へ'}</button>`;
+      <button type="button" data-os-act="apple">${zh ? '退出桌面 · 切换到 Apple HIG' : 'デスクトップ終了 · Apple HIG'}</button>
+      <button type="button" data-os-act="fluent">${zh ? '切换到 Fluent × 像素' : 'Fluent × ピクセルへ'}</button>`;
     pop.onclick = e => {
       const b = e.target.closest('button[data-os-act]');
       if (!b) return;
       pop.classList.remove('open');
       if (b.dataset.osAct === 'reset') resetAll();
-      if (b.dataset.osAct === 'classic' && window.HL_UI) window.HL_UI.setMode('classic');
+      else if (window.HL_UI) window.HL_UI.setMode(b.dataset.osAct);
     };
   }
 
@@ -138,13 +139,14 @@
     const pop = document.getElementById('x2CcPop');
     if (!pop || !window.HL_UI) return;
     const tone = window.HL_UI.getX2Tone();
+    const cur = window.HL_UI.getMode();
+    const modes = (window.HL_UI.MODES || []).map(m =>
+      `<button type="button" class="${m.id === cur ? 'on' : ''}" data-cc-ui="${m.id}">${esc(zh ? m.zh : m.ja)}</button>`
+    ).join('');
     pop.innerHTML = `
       <div class="x2-cc-blk">
-        <div class="x2-cc-lbl">${zh ? '界面模式' : 'インターフェース'}</div>
-        <div class="x2-seg">
-          <button type="button" class="on" data-cc-ui="x2">${zh ? '桌面 OS' : 'デスクトップ'}</button>
-          <button type="button" data-cc-ui="classic">${zh ? '像素经典' : 'ピクセル'}</button>
-        </div>
+        <div class="x2-cc-lbl">${zh ? '界面规范' : 'インターフェース'}</div>
+        <div class="x2-seg" style="flex-wrap:wrap">${modes}</div>
       </div>
       <div class="x2-cc-blk">
         <div class="x2-cc-lbl">${zh ? '外观壁纸' : '外観'}</div>
