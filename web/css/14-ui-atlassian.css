@@ -114,12 +114,8 @@ html[data-ui="atlassian"] .ds-atl-mark {
 html[data-ui="atlassian"] .ds-atl-btxt { display: flex; flex-direction: column; min-width: 0; }
 html[data-ui="atlassian"] .ds-atl-btxt b { font-size: 14px; font-weight: 600; line-height: 1.2; color: var(--txt1); }
 html[data-ui="atlassian"] .ds-atl-btxt small { font-size: 11px; color: var(--txt3); line-height: 1.2; }
-html[data-ui="atlassian"] .ds-atl-qnav {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 12px;
-}
+/* 桌面端左侧目录树已完整列出路由，隐藏顶栏重复导航避免双份菜单 */
+html[data-ui="atlassian"] .ds-atl-qnav { display: none; }
 html[data-ui="atlassian"] .ds-atl-qlink {
   padding: 6px 10px;
   border-radius: 4px;
@@ -194,6 +190,12 @@ html[data-ui="atlassian"] .sidebar .nav-item.active::before {
 }
 
 /* ---------- 主工作区、面包屑与 Lozenge 语义徽章 ---------- */
+html[data-ui="atlassian"] .main {
+  overflow-y: auto;
+  overflow-x: hidden;
+  height: calc(100vh - 56px);
+  height: calc(100dvh - 56px);
+}
 html[data-ui="atlassian"] .topbar {
   background: var(--ds-surface);
   padding: 20px 32px 12px;
@@ -222,12 +224,15 @@ html[data-ui="atlassian"] .topbar-title {
 }
 html[data-ui="atlassian"] .topbar-sub { font-size: 13px; color: var(--txt2); margin-top: 4px; }
 html[data-ui="atlassian"] .view {
-  padding: 24px 32px 48px;
+  flex: none;
+  overflow: visible;
+  padding: 24px 32px 56px;
   background: var(--ds-surface);
 }
 html[data-ui="atlassian"] .card,
 html[data-ui="atlassian"] .mx-hero,
 html[data-ui="atlassian"] .mx-tile,
+html[data-ui="atlassian"] .mx-card,
 html[data-ui="atlassian"] .vi-card,
 html[data-ui="atlassian"] .acct-card,
 html[data-ui="atlassian"] #panel-stats .section {
@@ -236,6 +241,40 @@ html[data-ui="atlassian"] #panel-stats .section {
   border-radius: 8px;
   box-shadow: var(--shadow);
 }
+html[data-ui="atlassian"] .mx-card { padding: 4px 12px; }
+html[data-ui="atlassian"] .mx-tile.blue {
+  background: var(--ds-brand);
+  border-color: transparent;
+  color: #ffffff;
+}
+html[data-ui="atlassian"] .mx-tile.blue b { color: #ffffff; }
+html[data-ui="atlassian"] .mx-tile.blue .mi,
+html[data-ui="atlassian"] .mx-tile.blue small { color: rgba(255, 255, 255, 0.88); }
+html[data-ui="atlassian"] .pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+html[data-ui="atlassian"] .pill {
+  border: 1px solid var(--border);
+  background: var(--ds-neutral);
+  color: var(--txt1);
+  padding: 5px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+html[data-ui="atlassian"] .pill:hover { background: var(--ds-neutral-h); }
+html[data-ui="atlassian"] .pill.on {
+  background: var(--ds-brand-sub);
+  border-color: var(--ds-brand);
+  color: var(--ds-brand);
+  font-weight: 600;
+}
+html[data-ui="atlassian"] .vi-src-chips { border-radius: 4px; padding: 2px; background: var(--ds-sunken); }
+html[data-ui="atlassian"] .mx-chip.on { background: var(--ds-brand-sub); color: var(--ds-brand); font-weight: 600; }
 html[data-ui="atlassian"] .home-grid { grid-template-columns: 280px minmax(0, 1fr); gap: 16px; }
 html[data-ui="atlassian"] .home-showcase { margin-top: 16px; gap: 16px; }
 html[data-ui="atlassian"] .hm-health,
@@ -294,8 +333,10 @@ html[data-ui="atlassian"] .nw-rhead::before,
 html[data-ui="atlassian"] .nw-rsec h4::before,
 html[data-ui="atlassian"] .up-group-title::before { content: none; }
 html[data-ui="atlassian"] .nw-kpis,
-html[data-ui="atlassian"] .nw-apps .dl-app-row,
-html[data-ui="atlassian"] .nw-replist { border-style: solid; border-width: 1px; border-color: var(--border); }
+html[data-ui="atlassian"] .nw-replist { border: 0; border-top: 1px solid var(--border); }
+html[data-ui="atlassian"] .nw-apps { padding: 8px 18px; }
+html[data-ui="atlassian"] .nw-apps .dl-app-row { border: 0; border-bottom: 1px solid var(--border); padding: 10px 4px; }
+html[data-ui="atlassian"] .nw-apps .dl-app-row:last-child { border-bottom: 0; }
 html[data-ui="atlassian"] .nw-mcover { border: 1px solid var(--border); border-radius: 4px; }
 html[data-ui="atlassian"] .nw-mcover img { image-rendering: auto; }
 html[data-ui="atlassian"] .nw-hbar { height: 6px; border: 0; border-radius: 3px; }

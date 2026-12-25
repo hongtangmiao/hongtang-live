@@ -51,7 +51,9 @@ function ensureStatsInit() {
 }
 
 function render(keepScroll) {
+  const mainEl = document.querySelector('.main');
   const prevY = view.scrollTop;
+  const prevMainY = mainEl ? mainEl.scrollTop : 0;
   const route = currentRoute();
   const panel = PANELS[route];
 
@@ -95,6 +97,7 @@ function render(keepScroll) {
   syncNav(route);
 
   view.scrollTop = keepScroll ? prevY : 0;
+  if (mainEl) mainEl.scrollTop = keepScroll ? prevMainY : 0;
   view.dataset.route = route;
   if (window.HL_SHELLS) window.HL_SHELLS.sync(route);
 

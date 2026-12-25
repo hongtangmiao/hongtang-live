@@ -77,12 +77,20 @@ html[data-ui="apple"][data-theme="dark"] {
 
 /* ---------- Shell：隐藏左侧栏，启用顶部毛玻璃导航 ---------- */
 html[data-ui="apple"] .sidebar { display: none !important; }
-html[data-ui="apple"] .main { width: 100%; background: var(--base); }
+html[data-ui="apple"] .main {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--base);
+}
 html[data-ui="apple"] .ds-apple-nav {
   display: block;
   position: sticky;
   top: 0;
   z-index: 40;
+  width: 100%;
+  flex: none;
   background: var(--ap-glass);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
@@ -90,10 +98,10 @@ html[data-ui="apple"] .ds-apple-nav {
   padding-top: env(safe-area-inset-top, 0px);
 }
 html[data-ui="apple"] .ds-apple-inner {
-  max-width: 1120px;
+  max-width: 1280px;
   margin: 0 auto;
   height: 52px;
-  padding: 0 max(20px, env(safe-area-inset-left, 0px));
+  padding: 0 max(24px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -193,9 +201,9 @@ html[data-ui="apple"] body {
 }
 html[data-ui="apple"] .topbar {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 28px 20px 8px;
+  padding: 28px 24px 8px;
   background: transparent;
 }
 html[data-ui="apple"] .topbar .mobile-brand,
@@ -215,16 +223,18 @@ html[data-ui="apple"] .topbar-sub {
 }
 html[data-ui="apple"] .view {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 20px 64px;
-  overflow-x: hidden;
+  flex: none;
+  overflow: visible;
+  padding: 16px 24px 72px;
 }
 
 /* ---------- 无硬边框 Bento 卡片与同心圆角 ---------- */
 html[data-ui="apple"] .card,
 html[data-ui="apple"] .mx-hero,
 html[data-ui="apple"] .mx-tile,
+html[data-ui="apple"] .mx-card,
 html[data-ui="apple"] .vi-card,
 html[data-ui="apple"] .acct-card,
 html[data-ui="apple"] #panel-stats .section {
@@ -232,6 +242,52 @@ html[data-ui="apple"] #panel-stats .section {
   border: 1px solid var(--ap-card-bd);
   border-radius: 20px;
   box-shadow: var(--shadow);
+}
+html[data-ui="apple"] .mx-card { padding: 4px 14px; }
+html[data-ui="apple"] .mx-tile.blue {
+  background: var(--accent);
+  border-color: transparent;
+  color: #ffffff;
+}
+html[data-ui="apple"] .mx-tile.blue b { color: #ffffff; }
+html[data-ui="apple"] .mx-tile.blue .mi,
+html[data-ui="apple"] .mx-tile.blue small { color: rgba(255, 255, 255, 0.86); }
+html[data-ui="apple"] .pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+html[data-ui="apple"] .pill {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--txt2);
+  padding: 5px 14px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+html[data-ui="apple"] .pill:hover { background: var(--layer); color: var(--txt1); }
+html[data-ui="apple"] .pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+html[data-ui="apple"] .vi-src-chips {
+  border-radius: 9999px;
+  padding: 3px;
+  background: var(--ap-pill-bg);
+  border: 0;
+}
+html[data-ui="apple"] .mx-chip { border-radius: 9999px; padding: 4px 10px; }
+html[data-ui="apple"] .mx-chip.on {
+  background: var(--card-solid);
+  color: var(--txt1);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 html[data-ui="apple"] .hm-health,
 html[data-ui="apple"] .hm-card,
@@ -260,6 +316,7 @@ html[data-ui="apple"] .dl-card-title {
   letter-spacing: -0.01em;
 }
 html[data-ui="apple"] .hm-stat-v { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+html[data-ui="apple"] .hm-stat-v.is-sm { font-size: 14px; font-weight: 600; letter-spacing: 0; white-space: normal; line-height: 1.4; }
 html[data-ui="apple"] .hm-more { font-size: 13px; font-weight: 500; color: var(--accent); }
 html[data-ui="apple"] .hm-mx-cover,
 html[data-ui="apple"] .nw-mcover { border-radius: 12px; border: 0; }
@@ -287,8 +344,10 @@ html[data-ui="apple"] .nw-rhead::before,
 html[data-ui="apple"] .nw-rsec h4::before,
 html[data-ui="apple"] .up-group-title::before { content: none; }
 html[data-ui="apple"] .nw-kpis,
-html[data-ui="apple"] .nw-apps .dl-app-row,
-html[data-ui="apple"] .nw-replist { border-style: solid; border-width: 1px; }
+html[data-ui="apple"] .nw-replist { border: 0; border-top: 1px solid var(--border); }
+html[data-ui="apple"] .nw-apps { padding: 8px 20px; }
+html[data-ui="apple"] .nw-apps .dl-app-row { border: 0; border-bottom: 1px solid var(--border); padding: 10px 4px; }
+html[data-ui="apple"] .nw-apps .dl-app-row:last-child { border-bottom: 0; }
 html[data-ui="apple"] .nw-mcover img { image-rendering: auto; }
 html[data-ui="apple"] .nw-hbar { height: 6px; border: 0; border-radius: 9999px; }
 html[data-ui="apple"] .nw-nav { border: 1px solid var(--border); border-radius: 9999px; width: 34px; height: 34px; }

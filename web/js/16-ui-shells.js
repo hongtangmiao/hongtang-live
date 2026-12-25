@@ -254,6 +254,17 @@
       b.title = tip;
       b.setAttribute('aria-label', tip);
     });
+    const setAria = (sel, zhTxt, jaTxt) => {
+      const el = document.querySelector(sel);
+      if (el) el.setAttribute('aria-label', zh ? zhTxt : jaTxt);
+    };
+    setAria('.sidebar', '主导航', 'メインナビゲーション');
+    setAria('.bottom-nav', '底部导航', 'ボトムナビゲーション');
+    setAria('.ds-apple-seg', '主导航', 'メインナビゲーション');
+    setAria('#dsAppleNav [data-theme-toggle]', '切换深浅色', 'テーマを切り替え');
+    setAria('#dsAtlTop .ds-atl-ava', '账户', 'アカウント');
+    setAria('#dsAtlMenuBtn', '导航菜单', 'メニュー');
+    setAria('#dsFluentNavBtn', '折叠导航栏', 'ナビゲーションを切替');
     sync(lastRoute);
   }
 

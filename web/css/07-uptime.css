@@ -246,6 +246,9 @@
   grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 12px;
 }
+@media (min-width: 1100px) {
+  .up-mon-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .up-mon {
   padding: 13px 15px;
   background: var(--up-tile-bg);

@@ -95,14 +95,8 @@ html[data-ui="fluent"] .side-foot {
   padding: 12px 12px 4px;
   border-top: 2px solid var(--px-track);
 }
-html[data-ui="fluent"] .side-ui-btn {
-  border: 2px solid var(--px-frame);
-  color: var(--px-gold);
-}
-html[data-ui="fluent"] .side-ui-btn:hover {
-  background: var(--px-gold);
-  color: var(--px-bg);
-}
+/* 桌面端 Command Bar 已有切换按钮，避免侧栏底角重复显示 */
+html[data-ui="fluent"] .sidebar .side-ui-btn { display: none; }
 
 /* ---------- 顶部 44px Fluent 2 Command Bar（像素窗体风） ---------- */
 html[data-ui="fluent"] .ds-fluent-cmd {
@@ -161,7 +155,10 @@ html[data-ui="fluent"] .ds-fl-ui:hover {
   color: var(--px-bg);
 }
 
-/* ---------- 4px 间距节奏与主内容流（宽屏限宽 1280px） ---------- */
+/* ---------- 4px 间距节奏与主内容流（消除桌面重复标题与右侧大留白） ---------- */
+@media (min-width: 861px) {
+  html[data-ui="fluent"] .topbar { display: none; }
+}
 html[data-ui="fluent"] .topbar {
   background: var(--px-bg);
   padding: 16px 24px 8px;
@@ -172,14 +169,16 @@ html[data-ui="fluent"] .topbar .top-ui-btn { display: none; }
 html[data-ui="fluent"] .topbar-title { font-size: 24px; color: var(--px-line); }
 html[data-ui="fluent"] .topbar-sub { display: none !important; }
 html[data-ui="fluent"] .view {
-  padding: 8px 24px 48px;
+  padding: 16px 24px 56px;
 }
 html[data-ui="fluent"] .home-grid,
 html[data-ui="fluent"] .home-showcase,
 html[data-ui="fluent"] .hm-anime-pair {
-  max-width: 1280px;
+  max-width: 1560px;
+  margin-inline: auto;
   gap: 16px;
 }
+html[data-ui="fluent"] .pill-group { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 html[data-ui="fluent"] .hm-health,
 html[data-ui="fluent"] .hm-card { padding: 16px; gap: 12px; }
 

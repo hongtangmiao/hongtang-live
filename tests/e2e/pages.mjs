@@ -130,6 +130,8 @@ for (const ui of DESKTOP_UIS) {
     if (ui === 'fluent') {
       if (!(await page.locator('#dsFluentCmd').isVisible().catch(() => false)))
         fails.push('[fluent] 顶部命令栏 #dsFluentCmd 不可见');
+      const flTrigCnt = await page.locator('[data-ui-trigger]:visible').count();
+      if (flTrigCnt !== 1) fails.push(`[fluent] 桌面应只有 1 个可见切换按钮，实际 ${flTrigCnt} 个`);
       const navBtn = page.locator('#dsFluentNavBtn');
       if (await navBtn.isVisible().catch(() => false)) {
         await navBtn.click();
@@ -155,6 +157,15 @@ for (const ui of DESKTOP_UIS) {
       await page.waitForTimeout(500);
       await viewNotEmpty(`desktop-${ui}-${sub}`);
       await checkNoOverflow(`desktop-${ui}-${sub}`);
+      if (sub === 'music') {
+        const badTile = await page.evaluate(() => {
+          const el = document.querySelector('.mx-tile.blue');
+          if (!el) return '';
+          const cs = getComputedStyle(el);
+          return (cs.color === cs.backgroundColor) ? `${cs.color} on ${cs.backgroundColor}` : '';
+        });
+        if (badTile) fails.push(`[desktop-${ui}-music] .mx-tile.blue 前景与背景同色不可读：${badTile}`);
+      }
     }
     await page.evaluate(() => { location.hash = 'home'; });
     await page.waitForTimeout(300);
