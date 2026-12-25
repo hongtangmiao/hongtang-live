@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,8 +24,9 @@ type Hints struct {
 }
 
 type APIError struct {
-	Code int
-	Msg  string
+	Code       int
+	Msg        string
+	RetryAfter int
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("HTTP %d：%s", e.Code, e.Msg) }
@@ -32,6 +34,23 @@ func (e *APIError) Error() string { return fmt.Sprintf("HTTP %d：%s", e.Code, e
 func isAuthErr(err error) bool {
 	var ae *APIError
 	return errors.As(err, &ae) && ae.Code == 401
+}
+
+func isRateLimitErr(err error) (time.Duration, bool) {
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Code != 429 {
+		return 0, false
+	}
+	sec := ae.RetryAfter
+	if sec <= 0 {
+		sec = 600 // docs/device-api.md：429 默认退避 10 分钟
+	}
+	if sec < 30 {
+		sec = 30
+	} else if sec > 1800 {
+		sec = 1800
+	}
+	return time.Duration(sec) * time.Second, true
 }
 
 type Client struct {
@@ -72,7 +91,13 @@ func (c *Client) do(method, path string, body io.Reader, hdr map[string]string, 
 		if msg == "" {
 			msg = strings.TrimSpace(cut(string(b), 200))
 		}
-		return &APIError{resp.StatusCode, msg}
+		ra := 0
+		if resp.StatusCode == 429 {
+			if n, perr := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); perr == nil && n > 0 {
+				ra = n
+			}
+		}
+		return &APIError{Code: resp.StatusCode, Msg: msg, RetryAfter: ra}
 	}
 	if out != nil {
 		if err := json.Unmarshal(b, out); err != nil {

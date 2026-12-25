@@ -121,6 +121,15 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	str := func(k string) string { s, _ := body[k].(string); return strings.TrimSpace(s) }
 	fail := func(err error) { uiJSON(w, 400, M{"ok": false, "error": err.Error()}) }
 	switch r.URL.Path {
+	case "/api/pending-pair":
+		server, code, err := parsePairInput(str("link"), str("server"), str("code"))
+		if err != nil {
+			fail(err)
+			return
+		}
+		u.a.SetPendingPair(server, code)
+	case "/api/pending-pair/clear":
+		u.a.ClearPendingPair()
 	case "/api/pair":
 		server, code, err := parsePairInput(str("link"), str("server"), str("code"))
 		if err != nil {
@@ -206,6 +215,10 @@ func (u *UI) static(w http.ResponseWriter, name, ct string) {
 
 func (u *UI) statusJSON() M {
 	cfg, st := u.a.snapshot()
-	return M{"ok": true, "status": st, "report": cfg.Report, "aw_url": cfg.AWURL, "autostart": autostartEnabled(),
+	out := M{"ok": true, "status": st, "report": cfg.Report, "aw_url": cfg.AWURL, "autostart": autostartEnabled(),
 		"config_path": configPath(), "log_dir": logDir()}
+	if pp := u.a.PendingPair(); pp != nil {
+		out["pending_pair"] = pp
+	}
+	return out
 }

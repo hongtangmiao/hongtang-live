@@ -195,19 +195,26 @@ type Status struct {
 	Kind        string                `json:"kind"`
 }
 
+type PendingPair struct {
+	Server string `json:"server"`
+	Code   string `json:"code"`
+}
+
 type Agent struct {
-	mu         sync.Mutex
-	cfg        *Config
-	st         *State
-	plat       Platform
-	hints      Hints
-	status     Status
-	changed    chan struct{} // 状态变了，托盘刷新
-	kick       chan struct{} // 配对 / 改设置后马上报一次
-	statsT     time.Time     // 上次发完整的系统资源
-	awTodayAt  time.Time     // 上次上传当天 AW 快照的时间
-	awTodayKey string        // 上次上传当天 AW 快照的日期
-	now        func() time.Time
+	mu           sync.Mutex
+	cfg          *Config
+	st           *State
+	plat         Platform
+	hints        Hints
+	status       Status
+	pendingPair  *PendingPair
+	backoffUntil time.Time
+	changed      chan struct{} // 状态变了，托盘刷新
+	kick         chan struct{} // 配对 / 改设置后马上报一次
+	statsT       time.Time     // 上次发完整的系统资源
+	awTodayAt    time.Time     // 上次上传当天 AW 快照的时间
+	awTodayKey   string        // 上次上传当天 AW 快照的日期
+	now          func() time.Time
 }
 
 func newAgent(p Platform) *Agent {
@@ -253,13 +260,47 @@ func (a *Agent) snapshot() (*Config, Status) {
 	return &c, s
 }
 
+func (a *Agent) SetPendingPair(server, code string) {
+	a.mu.Lock()
+	a.pendingPair = &PendingPair{Server: strings.TrimRight(server, "/"), Code: code}
+	a.mu.Unlock()
+	a.notify()
+}
+
+func (a *Agent) ClearPendingPair() {
+	a.mu.Lock()
+	a.pendingPair = nil
+	a.mu.Unlock()
+	a.notify()
+}
+
+func (a *Agent) PendingPair() *PendingPair {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pendingPair == nil {
+		return nil
+	}
+	c := *a.pendingPair
+	return &c
+}
+
 func (a *Agent) client() *Client {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.cfg.paired() {
+	if !a.cfg.paired() || a.status.NeedPair {
 		return nil
 	}
-	return newClient(a.cfg.Server, a.cfg.token())
+	if !a.backoffUntil.IsZero() && a.now().Before(a.backoffUntil) {
+		return nil
+	}
+	tok := a.cfg.token()
+	if tok == "" {
+		a.status.NeedPair = true
+		a.status.LastErr = "口令无法解密，请重新配对"
+		go a.notify()
+		return nil
+	}
+	return newClient(a.cfg.Server, tok)
 }
 
 func (a *Agent) paused() bool {
@@ -294,15 +335,19 @@ func (a *Agent) updateConfig(f func(c *Config)) error {
 	return err
 }
 
-// handleErr：401 = 口令失效（被停用 / 删除），停下来等重新配对
+// handleErr：401 = 口令失效（被停用 / 删除），停下来等重新配对；429 = 触发限流，按 Retry-After 退避
 func (a *Agent) handleErr(where string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if isAuthErr(err) {
 		if !a.status.NeedPair {
-			logf("%s：服务器不认这台设备了（%v），需要重新配对", where, err)
+			logf("%s：服务器不认这台设备了（%v），已停止轮询，请重新配对", where, err)
 		}
 		a.status.NeedPair, a.status.Online = true, true
+	} else if wait, ok := isRateLimitErr(err); ok {
+		a.backoffUntil = a.now().Add(wait)
+		a.status.Online = false
+		logf("%s：触发服务器限流（%v），退避 %v", where, err, wait)
 	} else {
 		if a.status.Online || a.status.LastErr == "" {
 			logf("%s 失败：%v", where, err)
@@ -332,6 +377,8 @@ func (a *Agent) Pair(server, code, name string) error {
 	a.cfg.Device, a.hints = dev, hints
 	err = saveConfig(a.cfg)
 	a.status = Status{Version: version, Kind: a.plat.Kind(), Online: true, ServerName: hints.Name, Writer: hints.Writer}
+	a.pendingPair = nil
+	a.backoffUntil = time.Time{}
 	a.st.AWDone = map[string]string{} // 换了服务器，之前几天的数据也传过去
 	a.statsT = time.Time{}
 	a.refreshStatusLocked()
@@ -355,6 +402,8 @@ func (a *Agent) Unpair(tellServer bool) {
 	_ = a.cfg.setToken("")
 	_ = saveConfig(a.cfg)
 	a.status = Status{Version: version, Kind: a.plat.Kind()}
+	a.pendingPair = nil
+	a.backoffUntil = time.Time{}
 	a.refreshStatusLocked()
 	a.mu.Unlock()
 	logf("已解除配对")
@@ -539,7 +588,7 @@ func (a *Agent) statsOnce() {
 		a.mu.Lock()
 		a.status.StatsErr = err.Error()
 		a.mu.Unlock()
-		if isAuthErr(err) {
+		if _, rl := isRateLimitErr(err); isAuthErr(err) || rl {
 			a.handleErr("系统资源", err)
 		}
 		return
@@ -621,7 +670,7 @@ func (a *Agent) uploadDay(c *Client, aw *AW, day time.Time, complete bool) error
 		a.mu.Lock()
 		a.status.AWMsg = "上传 " + key + " 失败：" + err.Error()
 		a.mu.Unlock()
-		if isAuthErr(err) {
+		if _, rl := isRateLimitErr(err); isAuthErr(err) || rl {
 			a.handleErr("上传 ActivityWatch", err)
 		} else {
 			logf("上传 %s 的 ActivityWatch 失败：%v", key, err)

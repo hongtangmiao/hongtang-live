@@ -29,23 +29,29 @@ const ago = s => { if (!s || s.startsWith('0001')) return '从没'; const x = Ma
 const KIND = { windows: 'Windows 电脑', linux: 'Linux 电脑' };
 const PART = { activity: '在用什么', music: '正在听', stats: '系统资源', aw: '每日 ActivityWatch' };
 
-function pairWin(S) {
+function pairWin(S, pending) {
   const link = h('input', { type: 'text', placeholder: 'hlpair://pair?s=…&c=…' });
-  const server = h('input', { type: 'text', placeholder: 'https://example.com' });
-  const code = h('input', { type: 'text', placeholder: 'XXXX-XXXX' });
+  const server = h('input', { type: 'text', placeholder: 'https://example.com', value: pending ? pending.server : '' });
+  const code = h('input', { type: 'text', placeholder: 'XXXX-XXXX', value: pending ? pending.code : '' });
   const name = h('input', { type: 'text', placeholder: '不填就用电脑名' });
   const go = async () => {
     try { await api('/api/pair', { link: link.value, server: server.value, code: code.value, name: name.value }); toast('配对成功'); load(); }
     catch (e) { toast(e.message, true); }
   };
+  const cancelPending = async () => {
+    try { await api('/api/pending-pair/clear', {}); load(); } catch (e) { toast(e.message, true); }
+  };
   return h('section', { class: 'win' },
-    h('h2', { text: S.need_pair ? '需要重新配对' : '配对' }),
+    h('h2', { text: pending ? '确认配对请求' : (S.need_pair ? '需要重新配对' : '配对') }),
+    pending ? h('p', { class: 'gold', text: `收到来自外部链接的配对请求（目标服务器：${pending.server}）。请确认这是你自己的网站再点「配对」，以免窗口标题与活动历史泄露给陌生站点。` }) : null,
     S.need_pair ? h('p', { class: 'bad', text: '服务器不认这台电脑了（被停用或删除）。在网站设置页重新生成配对码。' }) : null,
     h('p', { class: 'hint', text: '在网站的设置页 →「设备」→「添加设备」生成配对码，把配对链接粘贴到这里（或者分别填服务器地址和配对码）。' }),
     h('label', { text: '配对链接' }), link,
     h('div', { class: 'grid2' }, h('div', {}, h('label', { text: '或者：服务器地址' }), server), h('div', {}, h('label', { text: '配对码' }), code)),
     h('label', { text: '这台电脑在网站上叫什么' }), name,
-    h('div', {}, h('button', { class: 'primary', text: '配对', onclick: go })));
+    h('div', {},
+      h('button', { class: 'primary', text: pending ? '确认配对' : '配对', onclick: go }),
+      pending ? h('button', { text: '取消这次请求', onclick: cancelPending }) : null));
 }
 
 function statusWin(S) {
@@ -114,7 +120,7 @@ async function load() {
     const S = D.status;
     $('#ver').textContent = `hl-agent ${S.version} · ${KIND[S.kind] || S.kind}`;
     const parts = [];
-    if (!S.paired || S.need_pair) parts.push(pairWin(S));
+    if (D.pending_pair || !S.paired || S.need_pair) parts.push(pairWin(S, D.pending_pair));
     if (S.paired) parts.push(statusWin(S));
     parts.push(settingsWin(D), await logWin());
     app.replaceChildren(...parts.filter(Boolean));

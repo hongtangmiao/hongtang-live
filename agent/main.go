@@ -96,10 +96,11 @@ func main() {
 	}
 	registerProtocol()
 	if link != "" {
+		// 不静默自动配对：只暂存待确认配对请求，打开本机设置页由用户核对目标服务器后再点「配对」
 		if s, c, err := parsePairInput(link, "", ""); err == nil {
-			if err := a.Pair(s, c, ""); err != nil {
-				logf("配对失败：%v", err)
-			}
+			a.SetPendingPair(s, c)
+		} else {
+			logf("配对链接无效：%v", err)
 		}
 	}
 	a.Start()
@@ -129,12 +130,13 @@ func forwardToRunning(link string) {
 	}
 	base := "http://127.0.0.1:" + strconv.Itoa(st.UIPort)
 	if link != "" {
+		// 仅把链接作为待确认请求转交本机 UI，绝不绕过用户确认直接执行配对
 		b, _ := json.Marshal(M{"link": link})
-		req, _ := http.NewRequest("POST", base+"/api/pair", strings.NewReader(string(b)))
+		req, _ := http.NewRequest("POST", base+"/api/pending-pair", strings.NewReader(string(b)))
 		req.Header.Set("X-HL-Key", st.UIKey)
 		req.Header.Set("X-HL-Agent", "1")
 		req.Header.Set("Content-Type", "application/json")
-		if resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req); err == nil {
+		if resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
 			resp.Body.Close()
 		}
 	}

@@ -46,24 +46,25 @@ public class AgentService extends Service implements HrModule.Sink {
     private HrModule hr;
     private PowerManager.WakeLock wake;
     private long deviceAt;
+    private volatile long backoffUntil;
     private boolean wasIdle;
     private boolean wasPlayingMusic;
 
-    static void start(Context c) {
-        Intent i = new Intent(c, AgentService.class);
+    private static void startCompat(Context c, Intent i) {
         try {
-            c.startService(i);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
         } catch (Exception ignored) {
         }
     }
 
+    static void start(Context c) {
+        startCompat(c, new Intent(c, AgentService.class));
+    }
+
     /** 改了设置 / 刚配对：马上报一次 */
     static void kick(Context c) {
-        Intent i = new Intent(c, AgentService.class).setAction("kick");
-        try {
-            c.startService(i);
-        } catch (Exception ignored) {
-        }
+        startCompat(c, new Intent(c, AgentService.class).setAction("kick"));
     }
 
     static void stop(Context c) { c.stopService(new Intent(c, AgentService.class)); }
@@ -97,6 +98,8 @@ public class AgentService extends Service implements HrModule.Sink {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "kick".equals(intent.getAction()) && h != null) {
+            needPair = false;
+            backoffUntil = 0;
             h.post(this::applyHr);
             h.removeCallbacks(loop);
             h.post(loop);
@@ -111,9 +114,11 @@ public class AgentService extends Service implements HrModule.Sink {
             hr = new HrModule(this, h, this);
             hr.start();
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hongtang-live:hr");
-            wake.setReferenceCounted(false);
-            wake.acquire();
+            if (pm != null) {
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hongtang-live:hr");
+                wake.setReferenceCounted(false);
+                wake.acquire();
+            }
         } else if (!want && hr != null) {
             hr.stop();
             hr = null;
@@ -146,7 +151,22 @@ public class AgentService extends Service implements HrModule.Sink {
     }
 
     static String iso() {
-        return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(new Date());
+        String s = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date());
+        // 兼容 minSdk=21（API 24 以下 SimpleDateFormat 不支持 'X'）：将 +0800 转为 +08:00
+        if (s.length() >= 5) {
+            char sign = s.charAt(s.length() - 5);
+            if (sign == '+' || sign == '-') {
+                return s.substring(0, s.length() - 2) + ":" + s.substring(s.length() - 2);
+            }
+        }
+        return s;
+    }
+
+    private static long rateLimitWaitMs(Api.Res r) {
+        int sec = r.retryAfterSec > 0 ? r.retryAfterSec : 600; // docs/device-api.md：429 退避 10 分钟
+        if (sec < 30) sec = 30;
+        else if (sec > 1800) sec = 1800;
+        return sec * 1000L;
     }
 
     /** 报一次，返回下一次的间隔（毫秒） */
@@ -155,7 +175,28 @@ public class AgentService extends Service implements HrModule.Sink {
             notifyText("还没配对");
             return 60_000;
         }
-        if (System.currentTimeMillis() - deviceAt > 30 * 60_000L) refreshDevice();
+        if (Prefs.token(this).isEmpty()) {
+            needPair = true;
+            lastError = "口令无法解密，请重新配对";
+            notifyText("需要重新配对");
+            return 5 * 60_000L;
+        }
+        if (needPair) {
+            notifyText("需要重新配对");
+            return 5 * 60_000L;
+        }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < backoffUntil) {
+            notifyText("请求受限，退避中");
+            return Math.min(10 * 60_000L, Math.max(10_000L, backoffUntil - nowMs));
+        }
+        if (nowMs - deviceAt > 30 * 60_000L) {
+            refreshDevice();
+            if (needPair) return 5 * 60_000L;
+            if (System.currentTimeMillis() < backoffUntil) {
+                return Math.min(10 * 60_000L, Math.max(10_000L, backoffUntil - System.currentTimeMillis()));
+            }
+        }
         boolean on = interactive();
         long next = on ? Prefs.reportSec(this) * 1000L : 5 * 60_000L;
         if (Prefs.paused(this)) {
@@ -164,10 +205,13 @@ public class AgentService extends Service implements HrModule.Sink {
         }
         JSONObject body = new JSONObject().put("ts", iso());
         String actText = null;
+        boolean sendingIdle = false;
         if (Prefs.on(this, "activity", true) && Prefs.scope(this, "activity")) {
             if (!on) {
-                if (!wasIdle) body.put("activity", new JSONObject().put("idle", true)); // 熄屏只报一次
-                wasIdle = true;
+                if (!wasIdle) {
+                    body.put("activity", new JSONObject().put("idle", true)); // 熄屏只报一次，发送成功才置 wasIdle
+                    sendingIdle = true;
+                }
                 actText = "熄屏 / 锁屏：不在用手机";
             } else {
                 wasIdle = false;
@@ -214,24 +258,36 @@ public class AgentService extends Service implements HrModule.Sink {
             notifyText(lastActivity.isEmpty() ? "运行中" : lastActivity);
             return next;
         }
-        send(body);
+        boolean ok = send(body);
+        if (sendingIdle && ok) wasIdle = true;
+        if (needPair) return 5 * 60_000L;
+        if (System.currentTimeMillis() < backoffUntil) {
+            return Math.min(10 * 60_000L, Math.max(10_000L, backoffUntil - System.currentTimeMillis()));
+        }
         return next;
     }
 
-    private void send(JSONObject body) {
+    private boolean send(JSONObject body) {
         Api.Res r = Api.report(this, body);
         if (r.code == 401) {
             needPair = true;
             lastError = "服务器不认这台设备了（被停用或删除），请重新配对";
             notifyText("需要重新配对");
-            return;
+            return false;
+        }
+        if (r.code == 429) {
+            backoffUntil = System.currentTimeMillis() + rateLimitWaitMs(r);
+            lastError = r.error;
+            notifyText("请求受限，退避中");
+            return false;
         }
         if (!r.ok()) {
             lastError = r.error;
             notifyText("连不上服务器");
-            return;
+            return false;
         }
         needPair = false;
+        backoffUntil = 0;
         lastError = "";
         lastReportAt = System.currentTimeMillis();
         JSONObject server = r.json.optJSONObject("server");
@@ -252,6 +308,7 @@ public class AgentService extends Service implements HrModule.Sink {
         }
         lastResults = sb.toString().trim();
         notifyText(lastActivity.isEmpty() ? "运行中" : lastActivity);
+        return true;
     }
 
     static String label(String k) {
@@ -271,16 +328,25 @@ public class AgentService extends Service implements HrModule.Sink {
             JSONObject d = r.json.optJSONObject("device");
             if (d != null) Prefs.saveDevice(this, d, r.json.optJSONObject("server"));
             needPair = false;
+            backoffUntil = 0;
         } else if (r.code == 401) {
             needPair = true;
             deviceAt = System.currentTimeMillis();
+            notifyText("需要重新配对");
+        } else if (r.code == 429) {
+            backoffUntil = System.currentTimeMillis() + rateLimitWaitMs(r);
+            lastError = r.error;
+            notifyText("请求受限，退避中");
         }
     }
 
-    /** HrModule 回调（在同一个线程里） */
+    /** HrModule 回调（保证运行在 HandlerThread 单线程里） */
     @Override
     public void onBpm(int bpm) {
-        if (!Prefs.paired(this) || Prefs.paused(this)) return;
+        if (!Prefs.paired(this) || Prefs.paused(this) || needPair
+                || System.currentTimeMillis() < backoffUntil || Prefs.token(this).isEmpty()) {
+            return;
+        }
         try {
             JSONObject body = new JSONObject().put("ts", iso())
                     .put("health", new JSONObject().put("values", new JSONObject().put("heart_rate_live", bpm)));

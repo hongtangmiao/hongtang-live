@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 final class Api {
     static final class Res {
         int code;          // HTTP 状态码；连不上是 0
+        int retryAfterSec; // 429 响应里的 Retry-After 秒数
         JSONObject json;   // 解析不了是空对象
         String error = ""; // 给人看的
 
@@ -45,6 +46,15 @@ final class Api {
                 }
             }
             r.code = c.getResponseCode();
+            if (r.code == 429) {
+                String ra = c.getHeaderField("Retry-After");
+                if (ra != null) {
+                    try {
+                        r.retryAfterSec = Integer.parseInt(ra.trim());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
             InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = in == null ? "" : readAll(in);
             try {

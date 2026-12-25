@@ -35,14 +35,18 @@ final class HrModule {
     static volatile int lastBpm = 0;
     static volatile long lastBpmAt = 0;
 
+    private static final long SCAN_BURST_MS = 20_000L;
+    private static final long SCAN_PAUSE_MS = 30_000L;
+
     private final Context ctx;
     private final Handler h;
     private final Sink sink;
     private BluetoothAdapter adapter;
     private BluetoothLeScanner scanner;
     private BluetoothGatt gatt;
-    private boolean scanning, connecting, stopped;
-    private int failures;
+    private boolean scanning, connecting;
+    private volatile boolean stopped;
+    private volatile int gen;
     private long lastPush;
 
     HrModule(Context c, Handler handler, Sink s) {
@@ -51,15 +55,33 @@ final class HrModule {
         sink = s;
     }
 
+    private void post(Runnable r) {
+        final int myGen = gen;
+        h.postAtTime(() -> {
+            if (stopped || myGen != gen) return;
+            r.run();
+        }, this, android.os.SystemClock.uptimeMillis());
+    }
+
+    private void postDelayed(Runnable r, long ms) {
+        final int myGen = gen;
+        h.postAtTime(() -> {
+            if (stopped || myGen != gen) return;
+            r.run();
+        }, this, android.os.SystemClock.uptimeMillis() + ms);
+    }
+
     void start() {
         stopped = false;
+        gen++;
         BluetoothManager bm = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = bm != null ? bm.getAdapter() : null;
-        h.post(this::startScan);
+        post(this::startScan);
     }
 
     void stop() {
         stopped = true;
+        gen++;
         h.removeCallbacksAndMessages(this);
         stopScan();
         closeGatt();
@@ -69,17 +91,7 @@ final class HrModule {
     private void retry(long ms) {
         if (stopped) return;
         stopScan();
-        h.postAtTime(() -> {
-            if (stopped) return;
-            failures++;
-            if (failures < 3 && gatt != null) {
-                try {
-                    if (gatt.connect()) return;
-                } catch (Exception ignored) {
-                }
-            }
-            startScan();
-        }, this, android.os.SystemClock.uptimeMillis() + ms);
+        postDelayed(this::startScan, ms);
     }
 
     private void startScan() {
@@ -96,9 +108,17 @@ final class HrModule {
             return;
         }
         try {
-            scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+            // 间歇低功耗扫描（每次 20s，歇 30s），既省电也避开 Android 7+ 连续扫描 30 分钟静默停摆
+            scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build(), cb);
             scanning = true;
             status = "找手表中…";
+            postDelayed(() -> {
+                if (scanning && !connecting) {
+                    stopScan();
+                    status = "暂未找到手表，稍后重试";
+                    retry(SCAN_PAUSE_MS);
+                }
+            }, SCAN_BURST_MS);
         } catch (Exception e) {
             status = "扫描失败：" + e.getMessage();
             retry(10000);
@@ -117,6 +137,7 @@ final class HrModule {
     private final ScanCallback cb = new ScanCallback() {
         @Override
         public void onScanResult(int type, ScanResult r) {
+            if (stopped) return;
             String want = Prefs.sp(ctx).getString("hr_name", "").trim().toLowerCase();
             String name = r.getScanRecord() != null ? r.getScanRecord().getDeviceName() : null;
             boolean hit = !want.isEmpty()
@@ -125,7 +146,7 @@ final class HrModule {
             if (!hit) return;
             final BluetoothDevice dev = r.getDevice();
             final String shown = name != null ? name : dev.getAddress();
-            h.post(() -> {
+            post(() -> {
                 if (connecting || stopped) return;
                 stopScan();
                 status = "找到 " + shown + "，连接中";
@@ -135,7 +156,7 @@ final class HrModule {
 
         @Override
         public void onScanFailed(int code) {
-            h.post(() -> {
+            post(() -> {
                 scanning = false;
                 status = "扫描出错 " + code;
                 retry(10000);
@@ -176,9 +197,9 @@ final class HrModule {
     private final BluetoothGattCallback gcb = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int st, int state) {
-            h.post(() -> {
+            post(() -> {
+                if (g != gatt) return;
                 if (state == BluetoothGatt.STATE_CONNECTED) {
-                    failures = 0;
                     status = "已连接";
                     g.discoverServices();
                 } else if (state == BluetoothGatt.STATE_DISCONNECTED) {
@@ -191,7 +212,8 @@ final class HrModule {
 
         @Override
         public void onServicesDiscovered(BluetoothGatt g, int st) {
-            h.post(() -> {
+            post(() -> {
+                if (g != gatt) return;
                 BluetoothGattService s = g.getService(SVC_HR);
                 BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic(CHR_HR);
                 if (c == null) {
@@ -212,18 +234,23 @@ final class HrModule {
 
         @Override
         public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (stopped) return;
             byte[] v = c.getValue();
             if (v == null || v.length < 2) return;
             int flags = v[0] & 0xFF;
-            int bpm = (flags & 0x01) != 0 && v.length >= 3 ? (v[1] & 0xFF) | ((v[2] & 0xFF) << 8) : v[1] & 0xFF;
+            final int bpm = (flags & 0x01) != 0 && v.length >= 3 ? (v[1] & 0xFF) | ((v[2] & 0xFF) << 8) : v[1] & 0xFF;
             if (bpm <= 0 || bpm > 250) return;
-            lastBpm = bpm;
-            lastBpmAt = System.currentTimeMillis();
-            long now = System.currentTimeMillis();
-            if (now - lastPush < 5000) return;
-            lastPush = now;
-            status = "接收中";
-            sink.onBpm(bpm);
+            // 切回 HandlerThread 执行节流与网络上报，绝不在 BLE Binder 线程阻塞 HTTP
+            post(() -> {
+                if (g != gatt) return;
+                long now = System.currentTimeMillis();
+                lastBpm = bpm;
+                lastBpmAt = now;
+                if (now - lastPush < 5000) return;
+                lastPush = now;
+                status = "接收中";
+                sink.onBpm(bpm);
+            });
         }
     };
 }
